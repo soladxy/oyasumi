@@ -1,11 +1,26 @@
-FROM golang:1.21
-LABEL maintainer="sola"
-WORKDIR /go/src
+FROM golang:1.27-alpine AS builder
+
+WORKDIR /src
+
+ENV GOPROXY=https://goproxy.cn,https://proxy.golang.org,direct
+
+COPY go.mod go.sum ./
+RUN go mod download
+
 COPY . .
-EXPOSE 8888
+RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/oyasumi ./cmd/server
+
+FROM alpine:3.22
+
+RUN apk add --no-cache ca-certificates tzdata \
+    && adduser -D -u 10001 app
+
 ENV TZ=Asia/Shanghai
-RUN ln -snf /usr/share/zoneinfo/$TZ /etc/localtime && echo $TZ > /etc/timezone
-# 构建时运行
-RUN ["/bin/bash", "/go/src/build.sh"]
-# docker run运行
-CMD ["/bin/bash", "/go/src/output/bootstrap.sh"]
+
+WORKDIR /app
+COPY --from=builder /out/oyasumi /app/oyasumi
+
+USER app
+EXPOSE 18848
+
+ENTRYPOINT ["/app/oyasumi"]

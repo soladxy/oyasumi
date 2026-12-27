@@ -1,0 +1,39 @@
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "${HTTP_PORT:-18848}:18848"
+    environment:
+      HTTP_ADDR: "${HTTP_ADDR:-:18848}"
+      LOG_LEVEL: "${LOG_LEVEL:-info}"
+      DB_HOST: "${DB_HOST:-postgres}"
+      DB_PORT: "${DB_PORT:-5432}"
+      DB_USER: "${DB_USER:-oyasumi}"
+      DB_PASSWORD: "${DB_PASSWORD:-oyasumi}"
+      DB_NAME: "${DB_NAME:-oyasumi}"
+      DB_SSLMODE: "${DB_SSLMODE:-disable}"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    environment:
+      POSTGRES_USER: "${DB_USER:-oyasumi}"
+      POSTGRES_PASSWORD: "${DB_PASSWORD:-oyasumi}"
+      POSTGRES_DB: "${DB_NAME:-oyasumi}"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./deploy/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  pgdata:

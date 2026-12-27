@@ -1,0 +1,10 @@
+.git
+.idea
+.vscode
+.DS_Store
+bin
+output
+.env
+.env.*
+*.local.yml
+*.md
