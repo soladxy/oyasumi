@@ -8,9 +8,11 @@ import (
 
 const (
 	amapBaseURL      = "https://restapi.amap.com/v3"
-	amapKey          = "" // TODO: 填入高德 Web 服务 Key
+	amapKey          = "7859049e8b68c87bcc1dddc7c0efc57c" // 高德 Web 服务 Key
 	requestTimeout   = 10 * time.Second
 	defaultUserAgent = "amap-nominatim-proxy/2.0 (oyasumi)"
+	amapTileUA       = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+	amapTileReferer  = "https://www.amap.com/"
 )
 
 // NewAMap 创建预配置好高德地址、key、超时和 User-Agent 的 HTTP 客户端。
@@ -20,4 +22,12 @@ func NewAMap() *req.Client {
 		SetCommonQueryParam("key", amapKey).
 		SetTimeout(requestTimeout).
 		SetUserAgent(defaultUserAgent)
+}
+
+// NewAMapTile 创建用于拉取高德瓦片的路由。瓦片来自多个域名，由 service 拼接完整 URL。
+func NewAMapTile() *req.Client {
+	return req.C().
+		SetTimeout(requestTimeout).
+		SetUserAgent(amapTileUA).
+		SetCommonHeader("Referer", amapTileReferer)
 }

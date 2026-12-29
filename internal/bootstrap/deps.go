@@ -19,13 +19,17 @@ func Build(cfg *config.Config) (*App, error) {
 	appTestRepo := repository.NewAppTestRepository(q)
 	healthSvc := service.NewHealthService(appTestRepo)
 
-	httpClient := httpclient.NewAMap()
-	nominatimSvc := service.NewNominatimService(httpClient)
+	amapClient := httpclient.NewAMap()
+	nominatimSvc := service.NewNominatimService(amapClient)
+
+	tileClient := httpclient.NewAMapTile()
+	tileSvc := service.NewAMapTileService(tileClient)
 
 	app := New(cfg.HTTP)
 	app.Register(
 		controller.NewHealthController(healthSvc),
 		controller.NewNominatimController(nominatimSvc),
+		controller.NewAMapTileController(tileSvc),
 	)
 	return app, nil
 }
