@@ -32,8 +32,9 @@ func (a *App) Register(controllers ...controller.Controller) {
 
 // Run 绑定路由并监听 HTTP，ctx 取消时优雅退出。
 func (a *App) Run(ctx context.Context) error {
+	api := a.http.Group("/api")
 	for _, c := range a.controllers {
-		c.Register(a.http)
+		c.Register(api)
 	}
 
 	logger.WithContext(ctx).Infof("http server listening on %s", a.cfg.Addr)
