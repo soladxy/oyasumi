@@ -3,15 +3,17 @@ package config
 import (
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 
 	"github.com/joho/godotenv"
 )
 
 type Config struct {
-	HTTP     HTTPConfig
-	Log      LogConfig
-	Database DatabaseConfig
+	HTTP      HTTPConfig
+	Log       LogConfig
+	Database  DatabaseConfig
+	RateLimit RateLimitConfig
 }
 
 type HTTPConfig struct {
@@ -29,6 +31,11 @@ type DatabaseConfig struct {
 	Password string
 	Name     string
 	SSLMode  string
+}
+
+type RateLimitConfig struct {
+	NominatimRPS   float64
+	NominatimBurst int
 }
 
 func Load() (*Config, error) {
@@ -49,6 +56,10 @@ func Load() (*Config, error) {
 			Password: getString("DB_PASSWORD", ""),
 			Name:     getString("DB_NAME", "oyasumi"),
 			SSLMode:  getString("DB_SSLMODE", "disable"),
+		},
+		RateLimit: RateLimitConfig{
+			NominatimRPS:   getFloat("NOMINATIM_RPS", 5),
+			NominatimBurst: getInt("NOMINATIM_BURST", 10),
 		},
 	}
 
@@ -74,6 +85,12 @@ func (c *Config) validate() error {
 	if c.Database.Name == "" {
 		return fmt.Errorf("DB_NAME 不能为空")
 	}
+	if c.RateLimit.NominatimRPS <= 0 {
+		return fmt.Errorf("NOMINATIM_RPS 必须大于 0")
+	}
+	if c.RateLimit.NominatimBurst < 1 {
+		return fmt.Errorf("NOMINATIM_BURST 必须大于 0")
+	}
 	return nil
 }
 
@@ -82,4 +99,28 @@ func getString(key, fallback string) string {
 		return v
 	}
 	return fallback
+}
+
+func getFloat(key string, fallback float64) float64 {
+	v := strings.TrimSpace(os.Getenv(key))
+	if v == "" {
+		return fallback
+	}
+	n, err := strconv.ParseFloat(v, 64)
+	if err != nil {
+		return fallback
+	}
+	return n
+}
+
+func getInt(key string, fallback int) int {
+	v := strings.TrimSpace(os.Getenv(key))
+	if v == "" {
+		return fallback
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil {
+		return fallback
+	}
+	return n
 }

@@ -5,6 +5,7 @@ import (
 	"github.com/soladxy/oyasumi/internal/controller"
 	"github.com/soladxy/oyasumi/internal/database"
 	"github.com/soladxy/oyasumi/internal/httpclient"
+	"github.com/soladxy/oyasumi/internal/middleware"
 	"github.com/soladxy/oyasumi/internal/repository"
 	"github.com/soladxy/oyasumi/internal/service"
 )
@@ -21,6 +22,10 @@ func Build(cfg *config.Config) (*App, error) {
 
 	amapClient := httpclient.NewAMap()
 	nominatimSvc := service.NewNominatimService(amapClient)
+	nominatimRateLimit := middleware.RateLimit(middleware.RateLimitConfig{
+		Rate:  cfg.RateLimit.NominatimRPS,
+		Burst: cfg.RateLimit.NominatimBurst,
+	})
 
 	tileClient := httpclient.NewAMapTile()
 	tileSvc := service.NewAMapTileService(tileClient)
@@ -28,7 +33,7 @@ func Build(cfg *config.Config) (*App, error) {
 	app := New(cfg.HTTP)
 	app.Register(
 		controller.NewHealthController(healthSvc),
-		controller.NewNominatimController(nominatimSvc),
+		controller.NewNominatimController(nominatimSvc, nominatimRateLimit),
 		controller.NewAMapTileController(tileSvc),
 	)
 	return app, nil

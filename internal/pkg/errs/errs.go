@@ -24,6 +24,7 @@ func New(code int32, msg string, httpStatus int) *Error {
 }
 
 var (
-	ParamErr    = New(10001, "参数错误", http.StatusBadRequest)
-	InternalErr = New(10002, "系统内部错误", http.StatusInternalServerError)
+	ParamErr     = New(10001, "参数错误", http.StatusBadRequest)
+	InternalErr  = New(10002, "系统内部错误", http.StatusInternalServerError)
+	RateLimitErr = New(10003, "请求过于频繁", http.StatusTooManyRequests)
 )

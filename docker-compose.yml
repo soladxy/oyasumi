@@ -1,12 +1,15 @@
 services:
   app:
     build: .
+    container_name: oyasumi-app
     restart: unless-stopped
     ports:
       - "${HTTP_PORT:-18848}:18848"
     environment:
       HTTP_ADDR: "${HTTP_ADDR:-:18848}"
       LOG_LEVEL: "${LOG_LEVEL:-info}"
+      NOMINATIM_RPS: "${NOMINATIM_RPS:-5}"
+      NOMINATIM_BURST: "${NOMINATIM_BURST:-10}"
       DB_HOST: "${DB_HOST:-postgres}"
       DB_PORT: "${DB_PORT:-5432}"
       DB_USER: "${DB_USER:-oyasumi}"
@@ -16,6 +19,9 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+    networks:
+      - default
+      - web-net
 
   postgres:
     image: postgres:17-alpine
@@ -37,3 +43,7 @@ services:
 
 volumes:
   pgdata:
+
+networks:
+  web-net:
+    external: true

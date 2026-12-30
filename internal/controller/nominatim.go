@@ -11,15 +11,16 @@ import (
 )
 
 type NominatimController struct {
-	svc service.NominatimService
+	svc       service.NominatimService
+	rateLimit fiber.Handler
 }
 
-func NewNominatimController(svc service.NominatimService) *NominatimController {
-	return &NominatimController{svc: svc}
+func NewNominatimController(svc service.NominatimService, rateLimit fiber.Handler) *NominatimController {
+	return &NominatimController{svc: svc, rateLimit: rateLimit}
 }
 
 func (h *NominatimController) Register(r fiber.Router) {
-	g := r.Group("/nominatim")
+	g := r.Group("/nominatim", h.rateLimit)
 	g.Get("/", h.Status)
 	g.Get("/status", h.Status)
 	g.Get("/status.php", h.Status)
