@@ -39,6 +39,10 @@ func New(level string, formatter logrus.Formatter) (*logrus.Logger, error) {
 }
 
 // WithContext 返回带上下文的日志入口，request_id 由 Formatter 从 context 中读取。
+// 未调用 Init 时（如独立单元测试）回退到 logrus 默认 logger，避免空指针。
 func WithContext(ctx context.Context) *logrus.Entry {
+	if defaultLogger == nil {
+		return logrus.WithContext(ctx)
+	}
 	return defaultLogger.WithContext(ctx)
 }

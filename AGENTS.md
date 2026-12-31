@@ -26,7 +26,7 @@
 - controller 负责参数解析/校验、HTTP 状态码和响应格式；service 只返回模型和标准 `error`（`errors.New`/`fmt.Errorf`），不要定义 HTTP 状态码或自定义 error 类型；正常“无结果”返回 `(nil, nil)`。
 - 同包模型放 `xxx_model.go`（下划线，不用 `.model.go`）。
 - 普通接口统一走 `internal/pkg/web`（`{st,msg,data}`，成功 `st=0`），handler 返回 `internal/pkg/errs` 的 `*errs.Error`，由 Fiber error handler 转换；不要手写临时错误 JSON。
-- HTTP 客户端统一放 `internal/pkg/httpclient`，用带业务含义的构造函数（如 `NewAMap`）并提前配置 base URL、公共 query、超时、User-Agent，通过 `bootstrap.Build` 注入 service，不要在 service 里创建 client。
+- HTTP 客户端统一放 `internal/pkg/httpclient`，用带业务含义的构造函数（如 `NewAMap`）从 `newClient()` 起步并提前配置 base URL、公共 query、超时、User-Agent，通过 `bootstrap.Build` 注入 service，不要在 service 里创建 client。
 
 ## Nominatim 兼容代理
 - 路由：`/api/nominatim/`、`/status`、`/status.php`、`/health`、`/search`、`/search.php`、`/reverse`、`/reverse.php`。
@@ -62,4 +62,8 @@
 ## 日志
 - 启动时调用一次 `logger.Init`；之后统一用 `logger.WithContext(ctx)`（不要用 logrus 默认 logger），以携带 `request_id`。
 - 日志使用自定义彩色 TextFormatter，固定格式，不按环境切换。
+- 不做框架内部日志桥接（不接管 Fiber `fiber/log`、fasthttp、`req.SetLogger`、MCP SDK `slog.Logger`），避免适配器代码和伪造 `Caller` 的维护成本；因此 MCP SDK 内部日志按 SDK 默认被 `slog.DiscardHandler` 丢弃，Fiber/fasthttp/req 内部日志保持各自默认行为。需要看到统一格式的是业务侧日志：access、recover/ErrorHandler、GORM trace 和 httpclient 出站日志。
 - 中间件顺序：requestid → 自定义 logger → recover；`server.go` 中 `PassLocalsToContext: true` 是 `request_id` 进入 context 的前提。
+- 接口 access 日志（`internal/pkg/middleware/logger.go`）：字段含 `method`、`path`、`query`（经 `logger.QueryForLog` URL 解码，非空时记录）、`status`、`latency_ms`、`ip`、`req_body`/`resp_body`（仅可读文本内容非空时）；二进制/图片/流（如瓦片 PNG、`application/octet-stream`、SSE）等非文本内容直接省略，单个 body 最长记录 4KB 后截断。
+- HTTP 客户端出站日志（`internal/pkg/httpclient/client.go` + `logger.go`）：所有客户端构造函数都基于 `newClient()`（`req.C().OnAfterResponse(logResponse)`）继续配置，日志回调为 `logResponse`，消息为 `httpclient`，字段含 `method`、脱敏并解码 query 后的 `url`（`key`/`token` 等 query 替换为 `***`）、`status`、`latency_ms`、可读时的 `req_body`/`resp_body`（回调返回 `nil`，不覆盖 `resp.Err`），`resp.Err != nil` 时带 `err`；同样省略非文本 body、单 body 截断 4KB，并复用请求上下文里的 `request_id`。新增客户端实例同样从 `newClient()` 起步。
+- 可读 body 判定统一走 `logger.BodyForLog`（UTF-8 有效 + JSON/text/form/xml/yaml/javascript 等 content-type，或 content-type 为空时 `http.DetectContentType` 嗅探为文本）；日志不记录请求/响应 header，避免泄露 `Authorization`、`X-User-Token`。

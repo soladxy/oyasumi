@@ -61,9 +61,9 @@ func (a *App) Run(ctx context.Context) error {
 
 	logger.WithContext(ctx).Infof("http server listening on %s", a.cfg.HTTP.Addr)
 	err := a.http.Listen(a.cfg.HTTP.Addr, fiber.ListenConfig{
-		GracefulContext:       ctx,
-		ShutdownTimeout:       10 * time.Second,
-		DisableStartupMessage: true,
+		GracefulContext: ctx,
+		ShutdownTimeout: 10 * time.Second,
+		//DisableStartupMessage: true,
 	})
 	if err != nil && !errors.Is(err, context.Canceled) {
 		return err
