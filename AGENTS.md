@@ -12,7 +12,7 @@
 - 容器：`make up` / `make down`；app 暴露 18848，容器内 `HTTP_ADDR=:18848`。
 
 ## 启动与配置
-- `bootstrap.Build` 启动时连接并 ping PostgreSQL，不可达直接退出。`DB_HOST`、`DB_USER`、`DB_NAME` 必填，配置校验在 `internal/config/config.go`。
+- `bootstrap.Build` 启动时连接并 ping PostgreSQL，不可达直接退出。`DB_HOST`、`DB_USER`、`DB_NAME`、`MCP_TOKEN` 必填，配置校验在 `internal/config/config.go`。
 - `.env` 由 `godotenv.Load()` 加载，不覆盖已存在的进程环境变量；Makefile 靠这一点覆盖 `DB_HOST`。
 - `docker-compose.yml` 用显式 `${VAR:-default}` 环境变量，不使用 `env_file`。
 - `deploy/postgres/init.sql` 只在数据卷为空时执行；改 SQL 需重建数据卷（`docker compose down -v`）或手动执行。
@@ -54,6 +54,7 @@
 - controller 层有两个独立接口：`controller.HTTPController`（`Register(fiber.Router)`，挂到 `/api` 分组）和 `controller.MCPController`（`RegisterMCP(*mcp.Server)`，供 `/mcp` 使用）。每个 controller 按需实现，业务逻辑共用一份；`internal/pkg/mcpserver.NewHandler` 只接收 `func(*mcp.Server)` 注册回调，不反向依赖 controller。
 - `bootstrap.App.Register(controllers ...any)` 按类型断言自动分流注册，controller 不需要关心前缀或挂载方式。
 - MCP 传输由独立组件 `internal/pkg/mcpserver` 提供，使用官方 `github.com/modelcontextprotocol/go-sdk`，无状态 Streamable HTTP（`Stateless: true, JSONResponse: true`，GET/DELETE 返回 405），由 `bootstrap.App` 直接挂在根路由 `/mcp`，不经过 `/api` 分组和统一响应封装。
+- `/mcp` 使用静态 Bearer Token 鉴权，Token 来自环境变量 `MCP_TOKEN`（`config.MCP.Token`，启动时必填校验）。通过 Fiber 路由中间件链挂载：`a.http.All("/mcp", middleware.BearerAuth(a.cfg.MCP.Token), adaptor.HTTPHandler(mcpserver.NewHandler(...)))`；`middleware.BearerAuth` 基于 Fiber 内置 `keyauth` 校验 `Authorization: Bearer <MCP_TOKEN>`（SHA-256 摘要常量时间比较），不通过时返回 401 和 RFC 6750 `WWW-Authenticate`；`/api` 接口不受此鉴权影响。
 - 每个接口的请求参数定义为 controller 包内的请求结构体，实现方法统一为 `func(context.Context, *XxxRequest) (T, error)`，不依赖 Fiber；无请求参数时使用 `*web.EmptyRequest`。
 - `Register` 使用 `web.WrapHTTP`（统一 `{st,msg,data}` 响应）或 `web.WrapHTTPRaw`（输出 `web.RawResponse` 的状态码/响应头/响应体，用于 Nominatim、瓦片），内部通过 `c.Bind().All(req)` 按 `query`/`uri`/`header` 等 binding tag 绑定请求；`RegisterMCP` 使用 `web.WrapMCP`，由 MCP SDK 按结构体 `json` tag 自动解析并校验参数，并通过 `web.OutputSchema[T]()` 将可空字段规范为单类型 `anyOf` 分支（避免 `type` 数组以兼容更多客户端），返回结构化结果（`content` JSON 文本 + `structuredContent`）。
 - `HealthController` 暴露 `ping` tool（与 `GET /api/ping` 共用逻辑）；`DailyController` 暴露 `daily_poem`、`daily_quote` tool（与 HTTP 每日接口共用逻辑）。Nominatim、瓦片等暂未接入 MCP tools。

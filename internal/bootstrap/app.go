@@ -12,18 +12,19 @@ import (
 	"github.com/soladxy/oyasumi/internal/controller"
 	"github.com/soladxy/oyasumi/internal/pkg/logger"
 	"github.com/soladxy/oyasumi/internal/pkg/mcpserver"
+	"github.com/soladxy/oyasumi/internal/pkg/middleware"
 	"github.com/soladxy/oyasumi/internal/pkg/server"
 )
 
 // App 负责路由注册和 HTTP 服务。
 type App struct {
-	cfg             config.HTTPConfig
+	cfg             *config.Config
 	http            *fiber.App
 	httpControllers []controller.HTTPController
 	mcpControllers  []controller.MCPController
 }
 
-func New(cfg config.HTTPConfig) *App {
+func New(cfg *config.Config) *App {
 	return &App{
 		cfg:  cfg,
 		http: server.New(),
@@ -51,15 +52,15 @@ func (a *App) registerRoutes() {
 	for _, c := range a.mcpControllers {
 		registers = append(registers, c.RegisterMCP)
 	}
-	a.http.All("/mcp", adaptor.HTTPHandler(mcpserver.NewHandler(registers...)))
+	a.http.All("/mcp", middleware.BearerAuth(a.cfg.MCP.Token), adaptor.HTTPHandler(mcpserver.NewHandler(registers...)))
 }
 
 // Run 绑定路由并监听 HTTP，ctx 取消时优雅退出。
 func (a *App) Run(ctx context.Context) error {
 	a.registerRoutes()
 
-	logger.WithContext(ctx).Infof("http server listening on %s", a.cfg.Addr)
-	err := a.http.Listen(a.cfg.Addr, fiber.ListenConfig{
+	logger.WithContext(ctx).Infof("http server listening on %s", a.cfg.HTTP.Addr)
+	err := a.http.Listen(a.cfg.HTTP.Addr, fiber.ListenConfig{
 		GracefulContext:       ctx,
 		ShutdownTimeout:       10 * time.Second,
 		DisableStartupMessage: true,

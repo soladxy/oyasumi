@@ -10,6 +10,7 @@ services:
       LOG_LEVEL: "${LOG_LEVEL:-info}"
       NOMINATIM_RPS: "${NOMINATIM_RPS:-5}"
       NOMINATIM_BURST: "${NOMINATIM_BURST:-10}"
+      MCP_TOKEN: "${MCP_TOKEN:-}"
       DB_HOST: "${DB_HOST:-postgres}"
       DB_PORT: "${DB_PORT:-5432}"
       DB_USER: "${DB_USER:-oyasumi}"

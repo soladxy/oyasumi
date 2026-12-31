@@ -14,6 +14,7 @@ type Config struct {
 	Log       LogConfig
 	Database  DatabaseConfig
 	RateLimit RateLimitConfig
+	MCP       MCPConfig
 }
 
 type HTTPConfig struct {
@@ -38,6 +39,12 @@ type RateLimitConfig struct {
 	NominatimBurst int
 }
 
+// MCPConfig 配置 MCP 服务接入鉴权。
+type MCPConfig struct {
+	// Token 为访问 /mcp 所需的 Bearer Token。
+	Token string
+}
+
 func Load() (*Config, error) {
 	// 本地开发读取 .env；文件不存在或容器内直接使用进程环境变量。
 	_ = godotenv.Load()
@@ -60,6 +67,9 @@ func Load() (*Config, error) {
 		RateLimit: RateLimitConfig{
 			NominatimRPS:   getFloat("NOMINATIM_RPS", 5),
 			NominatimBurst: getInt("NOMINATIM_BURST", 10),
+		},
+		MCP: MCPConfig{
+			Token: getString("MCP_TOKEN", ""),
 		},
 	}
 
@@ -90,6 +100,9 @@ func (c *Config) validate() error {
 	}
 	if c.RateLimit.NominatimBurst < 1 {
 		return fmt.Errorf("NOMINATIM_BURST 必须大于 0")
+	}
+	if strings.TrimSpace(c.MCP.Token) == "" {
+		return fmt.Errorf("MCP_TOKEN 不能为空")
 	}
 	return nil
 }

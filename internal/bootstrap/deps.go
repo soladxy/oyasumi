@@ -34,7 +34,7 @@ func Build(cfg *config.Config) (*App, error) {
 	toolsClient := httpclient.NewSimple()
 	toolsSvc := service.NewToolsService(toolsClient)
 
-	app := New(cfg.HTTP)
+	app := New(cfg)
 	app.Register(
 		controller.NewHealthController(healthSvc),
 		controller.NewNominatimController(nominatimSvc, nominatimRateLimit),
