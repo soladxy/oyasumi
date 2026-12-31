@@ -40,6 +40,12 @@
 - 瓦片客户端用 `httpclient.NewAMapTile()` 注入 `AMapTileService`；底图拉取失败由 controller 返回 `errs.InternalErr`，叠加层失败跳过，底图解码失败时 service 返回 `(nil, nil)`、controller 返回 `errs.InternalErr`；样式/坐标错误返回 `errs.ParamErr`。
 - 含 `traffic` 的瓦片 `Cache-Control: public, max-age=60`，否则 `public, max-age=86400`，并带 `Access-Control-Allow-Origin: *`。
 
+## MCP
+- controller 层有两个独立接口：`controller.HTTPController`（`Register(fiber.Router)`，挂到 `/api` 分组）和 `controller.MCPController`（`RegisterMCP(*mcp.Server)`，供 `/mcp` 使用）。每个 controller 按需实现，业务逻辑共用一份。
+- `bootstrap.App.Register(controllers ...any)` 按类型断言自动分流注册，controller 不需要关心前缀或挂载方式。
+- MCP 传输由独立组件 `internal/mcpserver` 提供，使用官方 `github.com/modelcontextprotocol/go-sdk`，无状态 Streamable HTTP（`Stateless: true, JSONResponse: true`，GET/DELETE 返回 405），由 `bootstrap.App` 直接挂在根路由 `/mcp`，不经过 `/api` 分组和统一响应封装。
+- 目前已接入 `ping` tool（`HealthController`，与 `GET /api/ping` 共用逻辑）；Nominatim、瓦片等暂未接入 MCP tools。
+
 ## 日志
 - 启动时调用一次 `logger.Init`；之后统一用 `logger.WithContext(ctx)`（不要用 logrus 默认 logger），以携带 `request_id`。
 - 日志使用自定义彩色 TextFormatter，固定格式，不按环境切换。

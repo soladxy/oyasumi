@@ -6,17 +6,20 @@ import (
 	"time"
 
 	"github.com/gofiber/fiber/v3"
+	"github.com/gofiber/fiber/v3/middleware/adaptor"
 	"github.com/soladxy/oyasumi/internal/config"
 	"github.com/soladxy/oyasumi/internal/controller"
 	"github.com/soladxy/oyasumi/internal/logger"
+	"github.com/soladxy/oyasumi/internal/mcpserver"
 	"github.com/soladxy/oyasumi/internal/server"
 )
 
 // App 负责路由注册和 HTTP 服务。
 type App struct {
-	cfg         config.HTTPConfig
-	http        *fiber.App
-	controllers []controller.Controller
+	cfg             config.HTTPConfig
+	http            *fiber.App
+	httpControllers []controller.HTTPController
+	mcpControllers  []controller.MCPController
 }
 
 func New(cfg config.HTTPConfig) *App {
@@ -26,16 +29,29 @@ func New(cfg config.HTTPConfig) *App {
 	}
 }
 
-func (a *App) Register(controllers ...controller.Controller) {
-	a.controllers = append(a.controllers, controllers...)
+// Register 根据 controller 实现的接口自动注册：HTTPController 挂到 /api，MCPController 挂到 /mcp。
+func (a *App) Register(controllers ...any) {
+	for _, c := range controllers {
+		if h, ok := c.(controller.HTTPController); ok {
+			a.httpControllers = append(a.httpControllers, h)
+		}
+		if m, ok := c.(controller.MCPController); ok {
+			a.mcpControllers = append(a.mcpControllers, m)
+		}
+	}
+}
+
+func (a *App) registerRoutes() {
+	api := a.http.Group("/api")
+	for _, c := range a.httpControllers {
+		c.Register(api)
+	}
+	a.http.All("/mcp", adaptor.HTTPHandler(mcpserver.NewHandler(a.mcpControllers...)))
 }
 
 // Run 绑定路由并监听 HTTP，ctx 取消时优雅退出。
 func (a *App) Run(ctx context.Context) error {
-	api := a.http.Group("/api")
-	for _, c := range a.controllers {
-		c.Register(api)
-	}
+	a.registerRoutes()
 
 	logger.WithContext(ctx).Infof("http server listening on %s", a.cfg.Addr)
 	err := a.http.Listen(a.cfg.Addr, fiber.ListenConfig{
