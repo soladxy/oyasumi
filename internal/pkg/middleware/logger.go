@@ -5,7 +5,7 @@ import (
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/sirupsen/logrus"
-	"github.com/soladxy/oyasumi/internal/logger"
+	"github.com/soladxy/oyasumi/internal/pkg/logger"
 )
 
 // Logger 记录访问日志，request_id 由全局 logger 自动带上。

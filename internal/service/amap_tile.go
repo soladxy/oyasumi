@@ -9,6 +9,7 @@ import (
 	"image/jpeg"
 	"image/png"
 	"math"
+	"slices"
 	"strings"
 	"sync"
 
@@ -59,11 +60,8 @@ func (s *amapTileService) Tile(ctx context.Context, style TileStyle, z, x, y int
 	}
 
 	maxAge := 86400
-	for _, layer := range layers {
-		if layer == TileLayerTraffic {
-			maxAge = 60
-			break
-		}
+	if slices.Contains(layers, TileLayerTraffic) {
+		maxAge = 60
 	}
 
 	if len(layers) == 1 {

@@ -4,18 +4,17 @@ import (
 	"net/http"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
-	"github.com/soladxy/oyasumi/internal/controller"
 )
 
-// NewHandler 创建 MCP Streamable HTTP handler，并注册所有实现了 MCPController 的 controller。
-func NewHandler(controllers ...controller.MCPController) http.Handler {
+// NewHandler 创建 MCP Streamable HTTP handler，并执行所有注册回调。
+func NewHandler(registers ...func(*mcp.Server)) http.Handler {
 	server := mcp.NewServer(&mcp.Implementation{
 		Name:    "oyasumi",
 		Version: "1.0.0",
 	}, nil)
-	for _, c := range controllers {
-		if c != nil {
-			c.RegisterMCP(server)
+	for _, register := range registers {
+		if register != nil {
+			register(server)
 		}
 	}
 

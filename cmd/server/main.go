@@ -8,7 +8,7 @@ import (
 
 	"github.com/soladxy/oyasumi/internal/bootstrap"
 	"github.com/soladxy/oyasumi/internal/config"
-	"github.com/soladxy/oyasumi/internal/logger"
+	"github.com/soladxy/oyasumi/internal/pkg/logger"
 )
 
 func main() {

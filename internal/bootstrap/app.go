@@ -7,11 +7,12 @@ import (
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/gofiber/fiber/v3/middleware/adaptor"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/soladxy/oyasumi/internal/config"
 	"github.com/soladxy/oyasumi/internal/controller"
-	"github.com/soladxy/oyasumi/internal/logger"
-	"github.com/soladxy/oyasumi/internal/mcpserver"
-	"github.com/soladxy/oyasumi/internal/server"
+	"github.com/soladxy/oyasumi/internal/pkg/logger"
+	"github.com/soladxy/oyasumi/internal/pkg/mcpserver"
+	"github.com/soladxy/oyasumi/internal/pkg/server"
 )
 
 // App 负责路由注册和 HTTP 服务。
@@ -25,7 +26,7 @@ type App struct {
 func New(cfg config.HTTPConfig) *App {
 	return &App{
 		cfg:  cfg,
-		http: server.New(cfg),
+		http: server.New(),
 	}
 }
 
@@ -46,7 +47,11 @@ func (a *App) registerRoutes() {
 	for _, c := range a.httpControllers {
 		c.Register(api)
 	}
-	a.http.All("/mcp", adaptor.HTTPHandler(mcpserver.NewHandler(a.mcpControllers...)))
+	registers := make([]func(*mcp.Server), 0, len(a.mcpControllers))
+	for _, c := range a.mcpControllers {
+		registers = append(registers, c.RegisterMCP)
+	}
+	a.http.All("/mcp", adaptor.HTTPHandler(mcpserver.NewHandler(registers...)))
 }
 
 // Run 绑定路由并监听 HTTP，ctx 取消时优雅退出。

@@ -1,11 +1,14 @@
 package controller
 
 import (
+	"context"
+	"net/http"
 	"strconv"
 	"strings"
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/soladxy/oyasumi/internal/pkg/errs"
+	"github.com/soladxy/oyasumi/internal/pkg/web"
 	"github.com/soladxy/oyasumi/internal/service"
 )
 
@@ -18,12 +21,12 @@ func NewAMapTileController(svc service.AMapTileService) *AMapTileController {
 }
 
 func (h *AMapTileController) Register(r fiber.Router) {
-	r.Get("/amap-tile", h.Tile)
-	r.Get("/amap-tile/:style/:z/:x/:y", h.Tile)
+	r.Get("/amap-tile", web.WrapHTTPRaw(h.Tile))
+	r.Get("/amap-tile/:style/:z/:x/:y", web.WrapHTTPRaw(h.Tile))
 }
 
-func (h *AMapTileController) Tile(c fiber.Ctx) error {
-	rawStyle := strings.ToLower(tileParam(c, "style"))
+func (h *AMapTileController) Tile(ctx context.Context, req *AMapTileRequest) (*web.RawResponse, error) {
+	rawStyle := strings.ToLower(strings.TrimSpace(req.Style))
 	var style service.TileStyle
 	switch rawStyle {
 	case "", string(service.TileStyleStd):
@@ -39,34 +42,32 @@ func (h *AMapTileController) Tile(c fiber.Ctx) error {
 	case string(service.TileStyleTraffic):
 		style = service.TileStyleTraffic
 	default:
-		return errs.ParamErr.WithMsg("unknown_style, styles: std, sat, webrd, webst, road, traffic")
+		return nil, errs.ParamErr.WithMsg("unknown_style, styles: std, sat, webrd, webst, road, traffic")
 	}
 
-	z, errZ := strconv.Atoi(tileParam(c, "z"))
-	x, errX := strconv.Atoi(tileParam(c, "x"))
-	y, errY := strconv.Atoi(tileParam(c, "y"))
+	z, errZ := strconv.Atoi(strings.TrimSpace(req.Z))
+	x, errX := strconv.Atoi(strings.TrimSpace(req.X))
+	y, errY := strconv.Atoi(strings.TrimSpace(req.Y))
 	if errZ != nil || errX != nil || errY != nil ||
 		z < 0 || z > 19 || x < 0 || y < 0 || x >= 1<<z || y >= 1<<z {
-		return errs.ParamErr.WithMsg("expect z/x/y like /14/13489/6253")
+		return nil, errs.ParamErr.WithMsg("expect z/x/y like /14/13489/6253")
 	}
 
-	result, err := h.svc.Tile(c.Context(), style, z, x, y)
+	result, err := h.svc.Tile(ctx, style, z, x, y)
 	if err != nil {
-		return errs.InternalErr.WithMsg(err.Error())
+		return nil, errs.InternalErr.WithMsg(err.Error())
 	}
 	if result == nil {
-		return errs.InternalErr.WithMsg("base tile could not be decoded")
+		return nil, errs.InternalErr.WithMsg("base tile could not be decoded")
 	}
 
-	c.Set("Content-Type", "image/png")
-	c.Set("Cache-Control", "public, max-age="+strconv.Itoa(result.MaxAge))
-	c.Set("Access-Control-Allow-Origin", "*")
-	return c.Send(result.Data)
-}
-
-func tileParam(c fiber.Ctx, name string) string {
-	if v := c.Params(name); v != "" {
-		return v
-	}
-	return strings.TrimSpace(c.Query(name))
+	return &web.RawResponse{
+		Status:      http.StatusOK,
+		ContentType: "image/png",
+		Headers: map[string]string{
+			"Cache-Control":               "public, max-age=" + strconv.Itoa(result.MaxAge),
+			"Access-Control-Allow-Origin": "*",
+		},
+		Body: result.Data,
+	}, nil
 }

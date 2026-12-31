@@ -1,7 +1,7 @@
 package controller
 
-// dailyPoemResponse 每日诗词响应数据。
-type dailyPoemResponse struct {
+// DailyPoemResponse 每日诗词响应数据。
+type DailyPoemResponse struct {
 	Content     string   `json:"content"`      // 推荐诗句
 	Title       string   `json:"title"`        // 标题
 	Dynasty     string   `json:"dynasty"`      // 朝代
@@ -11,8 +11,8 @@ type dailyPoemResponse struct {
 	CacheAt     string   `json:"cache_at"`     // 缓存时间，time.DateTime 格式
 }
 
-// dailyQuoteResponse 每日一句响应数据。
-type dailyQuoteResponse struct {
+// DailyQuoteResponse 每日一句响应数据。
+type DailyQuoteResponse struct {
 	Content      string   `json:"content"`        // 英文原句
 	Author       string   `json:"author"`         // 作者
 	AssignDate   string   `json:"assign_date"`    // 分配日期

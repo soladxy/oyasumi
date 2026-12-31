@@ -4,8 +4,8 @@ import (
 	"log"
 
 	"github.com/soladxy/oyasumi/internal/config"
-	"github.com/soladxy/oyasumi/internal/database"
-	"github.com/soladxy/oyasumi/internal/logger"
+	"github.com/soladxy/oyasumi/internal/pkg/database"
+	"github.com/soladxy/oyasumi/internal/pkg/logger"
 	"gorm.io/gen"
 )
 

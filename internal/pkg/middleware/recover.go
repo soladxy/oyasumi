@@ -5,7 +5,7 @@ import (
 	"runtime/debug"
 
 	"github.com/gofiber/fiber/v3"
-	"github.com/soladxy/oyasumi/internal/logger"
+	"github.com/soladxy/oyasumi/internal/pkg/logger"
 )
 
 // Recover 捕获 panic，记录堆栈并把错误交给全局 ErrorHandler。

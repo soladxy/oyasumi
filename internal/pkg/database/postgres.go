@@ -8,8 +8,7 @@ import (
 	"time"
 
 	"github.com/soladxy/oyasumi/internal/config"
-	"github.com/soladxy/oyasumi/internal/logger"
-	"github.com/soladxy/oyasumi/internal/repository/query"
+	"github.com/soladxy/oyasumi/internal/pkg/logger"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 )
@@ -43,15 +42,6 @@ func NewPostgres(cfg config.DatabaseConfig) (*gorm.DB, error) {
 		return nil, fmt.Errorf("PostgreSQL Ping 失败: %w", err)
 	}
 	return db, nil
-}
-
-// NewQuery 建立数据库连接并返回 gorm gen 的 Query 对象。
-func NewQuery(cfg config.DatabaseConfig) (*query.Query, error) {
-	db, err := NewPostgres(cfg)
-	if err != nil {
-		return nil, err
-	}
-	return query.Use(db), nil
 }
 
 func buildDSN(cfg config.DatabaseConfig) string {

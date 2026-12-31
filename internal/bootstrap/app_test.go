@@ -13,7 +13,7 @@ import (
 	"github.com/gofiber/fiber/v3"
 	"github.com/soladxy/oyasumi/internal/config"
 	"github.com/soladxy/oyasumi/internal/controller"
-	"github.com/soladxy/oyasumi/internal/logger"
+	"github.com/soladxy/oyasumi/internal/pkg/logger"
 	"github.com/soladxy/oyasumi/internal/repository/model"
 )
 

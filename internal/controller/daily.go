@@ -1,13 +1,15 @@
 package controller
 
 import (
+	"context"
 	"fmt"
 	"time"
 
 	"github.com/gofiber/fiber/v3"
-	"github.com/soladxy/oyasumi/internal/logger"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/soladxy/oyasumi/internal/pkg/errs"
-	"github.com/soladxy/oyasumi/internal/pkg/response"
+	"github.com/soladxy/oyasumi/internal/pkg/logger"
+	"github.com/soladxy/oyasumi/internal/pkg/web"
 	"github.com/soladxy/oyasumi/internal/service"
 )
 
@@ -21,45 +23,64 @@ func NewDailyController(svc service.ToolsService) *DailyController {
 
 func (h *DailyController) Register(r fiber.Router) {
 	daily := r.Group("/daily")
-	daily.Get("/poem", h.Poem)
-	daily.Get("/quote", h.Quote)
+	daily.Get("/poem", web.WrapHTTP(h.Poem))
+	daily.Get("/quote", web.WrapHTTP(h.Quote))
 }
 
-func (h *DailyController) Poem(c fiber.Ctx) error {
-	sentence, err := h.svc.JinrishiciSentence(c.Context())
+func (h *DailyController) RegisterMCP(server *mcp.Server) {
+	mcp.AddTool(server, &mcp.Tool{
+		Name:        "daily_poem",
+		Description: "Get the daily poem with title, dynasty, author, full text and translation.",
+		Annotations: &mcp.ToolAnnotations{
+			ReadOnlyHint:   true,
+			IdempotentHint: true,
+		},
+	}, web.WrapMCP(h.Poem))
+	mcp.AddTool(server, &mcp.Tool{
+		Name:        "daily_quote",
+		Description: "Get the daily English quote with author, translation and share image.",
+		Annotations: &mcp.ToolAnnotations{
+			ReadOnlyHint:   true,
+			IdempotentHint: true,
+		},
+	}, web.WrapMCP(h.Quote))
+}
+
+func (h *DailyController) Poem(ctx context.Context, _ *web.EmptyRequest) (*DailyPoemResponse, error) {
+	sentence, err := h.svc.JinrishiciSentence(ctx)
 	if err != nil {
-		logger.WithContext(c.Context()).WithError(err).Error("fetch daily poem failed")
-		return errs.InternalErr
+		logger.WithContext(ctx).WithError(err).Error("fetch daily poem failed")
+		return nil, errs.InternalErr
 	}
 	if sentence == nil {
-		return errs.InternalErr
+		return nil, errs.InternalErr
 	}
 	resp, err := toDailyPoemResponse(sentence)
 	if err != nil {
-		logger.WithContext(c.Context()).WithError(err).Error("parse daily poem time failed")
-		return errs.InternalErr
+		logger.WithContext(ctx).WithError(err).Error("parse daily poem time failed")
+		return nil, errs.InternalErr
 	}
-	return response.Success(c, resp)
+	return resp, nil
 }
 
-func (h *DailyController) Quote(c fiber.Ctx) error {
-	quote, err := h.svc.ShanbayQuote(c.Context())
+func (h *DailyController) Quote(ctx context.Context, _ *web.EmptyRequest) (*DailyQuoteResponse, error) {
+	quote, err := h.svc.ShanbayQuote(ctx)
 	if err != nil {
-		logger.WithContext(c.Context()).WithError(err).Error("fetch daily quote failed")
-		return errs.InternalErr
+		logger.WithContext(ctx).WithError(err).Error("fetch daily quote failed")
+		return nil, errs.InternalErr
 	}
 	if quote == nil {
-		return errs.InternalErr
+		return nil, errs.InternalErr
 	}
-	return response.Success(c, toDailyQuoteResponse(quote))
+	return toDailyQuoteResponse(quote), nil
 }
 
-func toDailyPoemResponse(sentence *service.JinrishiciSentence) (*dailyPoemResponse, error) {
+func toDailyPoemResponse(sentence *service.JinrishiciSentence) (*DailyPoemResponse, error) {
 	cacheAt, err := parseCacheAt(sentence.CacheAt)
 	if err != nil {
 		return nil, err
 	}
-	return &dailyPoemResponse{
+	return &DailyPoemResponse{
 		Content:     sentence.Content,
 		Title:       sentence.Origin.Title,
 		Dynasty:     sentence.Origin.Dynasty,
@@ -70,12 +91,12 @@ func toDailyPoemResponse(sentence *service.JinrishiciSentence) (*dailyPoemRespon
 	}, nil
 }
 
-func toDailyQuoteResponse(quote *service.ShanbayQuote) *dailyQuoteResponse {
+func toDailyQuoteResponse(quote *service.ShanbayQuote) *DailyQuoteResponse {
 	shareImgURLs := make([]string, 0, 1)
 	if len(quote.ShareImgURLs) > 0 {
 		shareImgURLs = append(shareImgURLs, quote.ShareImgURLs[0])
 	}
-	return &dailyQuoteResponse{
+	return &DailyQuoteResponse{
 		Content:      quote.Content,
 		Author:       quote.Author,
 		AssignDate:   quote.AssignDate,
