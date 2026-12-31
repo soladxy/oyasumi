@@ -61,7 +61,7 @@
 
 ## 日志
 - 启动时调用一次 `logger.Init`；之后统一用 `logger.WithContext(ctx)`（不要用 logrus 默认 logger），以携带 `request_id`。
-- 日志使用自定义彩色 TextFormatter，固定格式，不按环境切换。
+- 日志使用自定义彩色 TextFormatter，固定格式，不按环境切换；字段 key（含 `msg`）蓝色（ANSI 颜色序列）、value 保持默认色并原样输出（不再用 `strconv.Quote` 加外层引号，JSON 可直接阅读/复制），仅用 `lineEscaper` 把 `\n`/`\r`/`\t` 转为字面 `\n`/`\r`/`\t` 保证单行日志；注意由于 value 可能含裸空格，外部脚本解析不宜按空格切分。
 - 不做框架内部日志桥接（不接管 Fiber `fiber/log`、fasthttp、`req.SetLogger`、MCP SDK `slog.Logger`），避免适配器代码和伪造 `Caller` 的维护成本；因此 MCP SDK 内部日志按 SDK 默认被 `slog.DiscardHandler` 丢弃，Fiber/fasthttp/req 内部日志保持各自默认行为。需要看到统一格式的是业务侧日志：access、recover/ErrorHandler、GORM trace 和 httpclient 出站日志。
 - 中间件顺序：requestid → 自定义 logger → recover；`server.go` 中 `PassLocalsToContext: true` 是 `request_id` 进入 context 的前提。
 - 接口 access 日志（`internal/pkg/middleware/logger.go`）：字段含 `method`、`path`、`query`（经 `logger.QueryForLog` URL 解码，非空时记录）、`status`、`latency_ms`、`ip`、`req_body`/`resp_body`（仅可读文本内容非空时）；二进制/图片/流（如瓦片 PNG、`application/octet-stream`、SSE）等非文本内容直接省略，单个 body 最长记录 4KB 后截断。

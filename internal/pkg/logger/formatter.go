@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"path/filepath"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 
@@ -20,6 +19,7 @@ const (
 	ansiYellow = "\x1b[33m"
 	ansiRed    = "\x1b[31m"
 	ansiCyan   = "\x1b[36m"
+	ansiBlue   = "\x1b[34m"
 )
 
 type TextFormatterOptions struct {
@@ -53,7 +53,10 @@ func (f *TextFormatter) Format(entry *logrus.Entry) ([]byte, error) {
 	b.WriteByte(' ')
 	b.WriteString(f.colorize(requestID(entry), ansiCyan))
 
-	b.WriteString(" msg=")
+	// key 用蓝色（含 msg= 的 key）做视觉分隔，value 保持默认色并原样展示，仅把换行转义保证单行。
+	b.WriteByte(' ')
+	b.WriteString(f.colorize("msg", ansiBlue))
+	b.WriteByte('=')
 	b.WriteString(formatValue(entry.Message))
 
 	keys := make([]string, 0, len(entry.Data))
@@ -63,7 +66,7 @@ func (f *TextFormatter) Format(entry *logrus.Entry) ([]byte, error) {
 	sort.Strings(keys)
 	for _, k := range keys {
 		b.WriteByte(' ')
-		b.WriteString(k)
+		b.WriteString(f.colorize(k, ansiBlue))
 		b.WriteByte('=')
 		b.WriteString(formatValue(entry.Data[k]))
 	}
@@ -113,24 +116,16 @@ func levelColor(level logrus.Level) string {
 	}
 }
 
+// lineEscaper 只转义会破坏单行/对齐的控制字符，不再对 JSON、引号做外层包装转义，方便直接阅读。
+var lineEscaper = strings.NewReplacer("\n", `\n`, "\r", `\r`, "\t", `\t`)
+
 func formatValue(v any) string {
 	switch val := v.(type) {
 	case string:
-		if needsQuote(val) {
-			return strconv.Quote(val)
-		}
-		return val
+		return lineEscaper.Replace(val)
 	case error:
-		return strconv.Quote(val.Error())
+		return lineEscaper.Replace(val.Error())
 	default:
-		s := fmt.Sprint(v)
-		if needsQuote(s) {
-			return strconv.Quote(s)
-		}
-		return s
+		return lineEscaper.Replace(fmt.Sprint(v))
 	}
-}
-
-func needsQuote(s string) bool {
-	return s == "" || strings.ContainsAny(s, " \t\n\"=")
 }
