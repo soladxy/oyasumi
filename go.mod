@@ -4,6 +4,7 @@ go 1.27.5
 
 require (
 	github.com/gofiber/fiber/v3 v3.8.0
+	github.com/google/jsonschema-go v0.4.3
 	github.com/imroc/req/v3 v3.61.0
 	github.com/joho/godotenv v1.5.1
 	github.com/modelcontextprotocol/go-sdk v1.9.1
@@ -21,7 +22,6 @@ require (
 	github.com/gofiber/schema v1.11.2 // indirect
 	github.com/gofiber/utils/v2 v2.6.6 // indirect
 	github.com/google/go-querystring v1.2.0 // indirect
-	github.com/google/jsonschema-go v0.4.3 // indirect
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/icholy/digest v1.2.0 // indirect
 	github.com/jackc/pgpassfile v1.0.0 // indirect

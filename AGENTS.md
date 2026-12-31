@@ -55,7 +55,7 @@
 - `bootstrap.App.Register(controllers ...any)` 按类型断言自动分流注册，controller 不需要关心前缀或挂载方式。
 - MCP 传输由独立组件 `internal/pkg/mcpserver` 提供，使用官方 `github.com/modelcontextprotocol/go-sdk`，无状态 Streamable HTTP（`Stateless: true, JSONResponse: true`，GET/DELETE 返回 405），由 `bootstrap.App` 直接挂在根路由 `/mcp`，不经过 `/api` 分组和统一响应封装。
 - 每个接口的请求参数定义为 controller 包内的请求结构体，实现方法统一为 `func(context.Context, *XxxRequest) (T, error)`，不依赖 Fiber；无请求参数时使用 `*web.EmptyRequest`。
-- `Register` 使用 `web.WrapHTTP`（统一 `{st,msg,data}` 响应）或 `web.WrapHTTPRaw`（输出 `web.RawResponse` 的状态码/响应头/响应体，用于 Nominatim、瓦片），内部通过 `c.Bind().All(req)` 按 `query`/`uri`/`header` 等 binding tag 绑定请求；`RegisterMCP` 使用 `web.WrapMCP`，由 MCP SDK 按结构体 `json` tag 自动解析并校验参数，直接返回 JSON 数据。
+- `Register` 使用 `web.WrapHTTP`（统一 `{st,msg,data}` 响应）或 `web.WrapHTTPRaw`（输出 `web.RawResponse` 的状态码/响应头/响应体，用于 Nominatim、瓦片），内部通过 `c.Bind().All(req)` 按 `query`/`uri`/`header` 等 binding tag 绑定请求；`RegisterMCP` 使用 `web.WrapMCP`，由 MCP SDK 按结构体 `json` tag 自动解析并校验参数，并通过 `web.OutputSchema[T]()` 将可空字段规范为单类型 `anyOf` 分支（避免 `type` 数组以兼容更多客户端），返回结构化结果（`content` JSON 文本 + `structuredContent`）。
 - `HealthController` 暴露 `ping` tool（与 `GET /api/ping` 共用逻辑）；`DailyController` 暴露 `daily_poem`、`daily_quote` tool（与 HTTP 每日接口共用逻辑）。Nominatim、瓦片等暂未接入 MCP tools。
 
 ## 日志

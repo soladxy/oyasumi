@@ -29,13 +29,20 @@ func (h *HealthController) Register(r fiber.Router) {
 	r.Get("/ping", web.WrapHTTP(h.Ping))
 }
 
+// RegisterMCP 注册健康检查工具；显式提供 OutputSchema 是为了使用规范化后的
+// anyOf 可空写法，避免 SDK 默认推断出的 type 数组。
 func (h *HealthController) RegisterMCP(server *mcp.Server) {
+	closedWorld := false
 	mcp.AddTool(server, &mcp.Tool{
-		Name:        "ping",
-		Description: "Check service health and database connectivity.",
+		Name:         "ping",
+		Title:        "服务健康检查",
+		Description:  "检查服务健康状态和数据库连接。",
+		OutputSchema: web.OutputSchema[PingResponse](),
 		Annotations: &mcp.ToolAnnotations{
+			Title:          "服务健康检查",
 			ReadOnlyHint:   true,
 			IdempotentHint: true,
+			OpenWorldHint:  &closedWorld,
 		},
 	}, web.WrapMCP(h.Ping))
 }

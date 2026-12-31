@@ -27,21 +27,32 @@ func (h *DailyController) Register(r fiber.Router) {
 	daily.Get("/quote", web.WrapHTTP(h.Quote))
 }
 
+// RegisterMCP 注册每日诗词和每日一句工具；显式提供 OutputSchema 是为了让可空字段
+// 输出 anyOf 而不是 type 数组，兼容对 Schema 支持较严格的客户端。
 func (h *DailyController) RegisterMCP(server *mcp.Server) {
+	openWorld := true
 	mcp.AddTool(server, &mcp.Tool{
-		Name:        "daily_poem",
-		Description: "Get the daily poem with title, dynasty, author, full text and translation.",
+		Name:         "daily_poem",
+		Title:        "每日诗词",
+		Description:  "获取每日诗词，包含标题、朝代、作者、全文和译文。",
+		OutputSchema: web.OutputSchema[DailyPoemResponse](),
 		Annotations: &mcp.ToolAnnotations{
+			Title:          "每日诗词",
 			ReadOnlyHint:   true,
 			IdempotentHint: true,
+			OpenWorldHint:  &openWorld,
 		},
 	}, web.WrapMCP(h.Poem))
 	mcp.AddTool(server, &mcp.Tool{
-		Name:        "daily_quote",
-		Description: "Get the daily English quote with author, translation and share image.",
+		Name:         "daily_quote",
+		Title:        "每日一句",
+		Description:  "获取每日一句英文名言，包含作者、译文和分享图片。",
+		OutputSchema: web.OutputSchema[DailyQuoteResponse](),
 		Annotations: &mcp.ToolAnnotations{
+			Title:          "每日一句",
 			ReadOnlyHint:   true,
 			IdempotentHint: true,
+			OpenWorldHint:  &openWorld,
 		},
 	}, web.WrapMCP(h.Quote))
 }

@@ -73,19 +73,14 @@ func WrapHTTPRaw[Req any](fn func(context.Context, *Req) (*RawResponse, error)) 
 	}
 }
 
-// WrapMCP 把同一个业务方法适配为 MCP tool handler，直接返回 JSON 数据。
-func WrapMCP[Req any, Resp any](fn func(context.Context, *Req) (Resp, error)) mcp.ToolHandlerFor[Req, any] {
-	return func(ctx context.Context, _ *mcp.CallToolRequest, input Req) (*mcp.CallToolResult, any, error) {
+// WrapMCP 把同一个业务方法适配为 MCP tool handler，由 MCP SDK 根据 Resp 自动推断输出 Schema 并生成结构化结果。
+func WrapMCP[Req any, Resp any](fn func(context.Context, *Req) (Resp, error)) mcp.ToolHandlerFor[Req, Resp] {
+	return func(ctx context.Context, _ *mcp.CallToolRequest, input Req) (*mcp.CallToolResult, Resp, error) {
 		data, err := fn(ctx, &input)
 		if err != nil {
-			return nil, nil, err
+			var zero Resp
+			return nil, zero, err
 		}
-		body, err := json.Marshal(data)
-		if err != nil {
-			return nil, nil, err
-		}
-		return &mcp.CallToolResult{
-			Content: []mcp.Content{&mcp.TextContent{Text: string(body)}},
-		}, nil, nil
+		return nil, data, nil
 	}
 }
