@@ -40,6 +40,15 @@
 - 瓦片客户端用 `httpclient.NewAMapTile()` 注入 `AMapTileService`；底图拉取失败由 controller 返回 `errs.InternalErr`，叠加层失败跳过，底图解码失败时 service 返回 `(nil, nil)`、controller 返回 `errs.InternalErr`；样式/坐标错误返回 `errs.ParamErr`。
 - 含 `traffic` 的瓦片 `Cache-Control: public, max-age=60`，否则 `public, max-age=86400`，并带 `Access-Control-Allow-Origin: *`。
 
+## 工具类第三方接口（tools）
+- 接口来源：https://github.com/vv314/quotes 。
+- 同一套 `controller.DailyController` + `service.ToolsService` 承载每日内容类第三方工具 API，统一走 `{st,msg,data}`；路由通过 `r.Group("/daily")` 挂载，controller 方法名与末级路径一致（`Poem` / `Quote`）：
+  - `GET /api/daily/poem`：每日诗词（今日诗词高级 JSON 接口）；Token 保存在 `service/tools.go` 的 `jinrishiciToken` 常量中，请求时带 `X-User-Token`，不暴露 Token 接口。响应精简为 `content`、`title`、`dynasty`、`author`、`full_content`、`translation`、`cache_at`（解析后按 `time.DateTime` 格式化字符串）。
+  - `GET /api/daily/quote`：每日一句（扇贝单词每日一句）。响应精简为 `content`、`author`、`assign_date`、`translation`、`share_img_urls`（仅保留第一张）。
+  - 路由命名不暴露第三方出处，按业务语义命名。
+- 这类只有一个接口的第三方服务统一用 `httpclient.NewSimple()` 通用客户端（仅配置超时和 UA），完整 URL、专用请求头和响应解析放在 `service/tools.go` / `tools_model.go`。
+- 后续接入同类单接口工具时，在 `ToolsService`、`DailyController` 中追加方法和路由即可。
+
 ## MCP
 - controller 层有两个独立接口：`controller.HTTPController`（`Register(fiber.Router)`，挂到 `/api` 分组）和 `controller.MCPController`（`RegisterMCP(*mcp.Server)`，供 `/mcp` 使用）。每个 controller 按需实现，业务逻辑共用一份。
 - `bootstrap.App.Register(controllers ...any)` 按类型断言自动分流注册，controller 不需要关心前缀或挂载方式。

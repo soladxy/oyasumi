@@ -30,11 +30,15 @@ func Build(cfg *config.Config) (*App, error) {
 	tileClient := httpclient.NewAMapTile()
 	tileSvc := service.NewAMapTileService(tileClient)
 
+	toolsClient := httpclient.NewSimple()
+	toolsSvc := service.NewToolsService(toolsClient)
+
 	app := New(cfg.HTTP)
 	app.Register(
 		controller.NewHealthController(healthSvc),
 		controller.NewNominatimController(nominatimSvc, nominatimRateLimit),
 		controller.NewAMapTileController(tileSvc),
+		controller.NewDailyController(toolsSvc),
 	)
 	return app, nil
 }

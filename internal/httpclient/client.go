@@ -31,3 +31,10 @@ func NewAMapTile() *req.Client {
 		SetUserAgent(amapTileUA).
 		SetCommonHeader("Referer", amapTileReferer)
 }
+
+// NewSimple 创建通用 HTTP 客户端，适用于只有单个接口、由 service 自行拼接完整 URL 的第三方服务。
+func NewSimple() *req.Client {
+	return req.C().
+		SetTimeout(requestTimeout).
+		SetUserAgent(defaultUserAgent)
+}
