@@ -5,19 +5,8 @@ services:
     restart: unless-stopped
     ports:
       - "${HTTP_PORT:-18848}:18848"
-    environment:
-      HTTP_ADDR: "${HTTP_ADDR:-:18848}"
-      LOG_LEVEL: "${LOG_LEVEL:-info}"
-      LOG_FILE: "${LOG_FILE:-logs/oyasumi.log}"
-      NOMINATIM_RPS: "${NOMINATIM_RPS:-5}"
-      NOMINATIM_BURST: "${NOMINATIM_BURST:-10}"
-      MCP_TOKEN: "${MCP_TOKEN:-}"
-      DB_HOST: "${DB_HOST:-postgres}"
-      DB_PORT: "${DB_PORT:-5432}"
-      DB_USER: "${DB_USER:-oyasumi}"
-      DB_PASSWORD: "${DB_PASSWORD:-oyasumi}"
-      DB_NAME: "${DB_NAME:-oyasumi}"
-      DB_SSLMODE: "${DB_SSLMODE:-disable}"
+    env_file:
+      - .env
     volumes:
       - logs:/app/logs
     depends_on:

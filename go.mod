@@ -3,6 +3,7 @@ module github.com/soladxy/oyasumi
 go 1.27.5
 
 require (
+	github.com/BoRuDar/configuration/v5 v5.0.2
 	github.com/gofiber/fiber/v3 v3.8.0
 	github.com/google/jsonschema-go v0.4.3
 	github.com/imroc/req/v3 v3.61.0

@@ -13,8 +13,8 @@
 
 ## 启动与配置
 - `bootstrap.Build` 启动时连接并 ping PostgreSQL，不可达直接退出。`DB_HOST`、`DB_USER`、`DB_NAME`、`MCP_TOKEN` 必填，配置校验在 `internal/config/config.go`。
-- `.env` 由 `godotenv.Load()` 加载，不覆盖已存在的进程环境变量；Makefile 靠这一点覆盖 `DB_HOST`。
-- `docker-compose.yml` 用显式 `${VAR:-default}` 环境变量，不使用 `env_file`。
+- `.env` 由 `godotenv.Load()` 加载，不覆盖已存在的进程环境变量；Makefile 靠这一点覆盖 `DB_HOST`。环境变量与默认值通过 `github.com/BoRuDar/configuration/v5` 的 `env`/`default` struct tag 注入（`FromEnvAndDefault[Config]()`），`Load` 后再做去空格、小写化和 `validate`。
+- `docker-compose.yml` 的 app 服务通过 `env_file: .env` 注入应用配置（`.env` 同时被 compose 用于端口/postgres 的 `${VAR:-default}` 插值）；仓库提供 `.env.example` 模板，`.env` 不入库。
 - `deploy/postgres/init.sql` 只在数据卷为空时执行；改 SQL 需重建数据卷（`docker compose down -v`）或手动执行。
 - 高德 Key 写在 `internal/pkg/httpclient/client.go` 的 `amapKey` 常量中，不走环境变量/配置。
 
