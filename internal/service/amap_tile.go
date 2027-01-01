@@ -26,7 +26,7 @@ var tileStyles = map[TileStyle][]TileLayer{
 }
 
 type AMapTileService interface {
-	// Tile 底图解码失败时返回 (nil, nil)。
+	// Tile 所有图层都获取失败时返回 error；已获取但全部无法解码时返回 (nil, nil)。
 	Tile(ctx context.Context, style TileStyle, z, x, y int) (*TileResult, error)
 }
 
@@ -55,8 +55,8 @@ func (s *amapTileService) Tile(ctx context.Context, style TileStyle, z, x, y int
 	}
 	wg.Wait()
 
-	if len(bufs[0]) == 0 {
-		return nil, fmt.Errorf("tile fetch failed (%s %d/%d/%d)", layers[0], z, x, y)
+	if !hasTileData(bufs) {
+		return nil, fmt.Errorf("all tile layers failed (%s %d/%d/%d)", style, z, x, y)
 	}
 
 	maxAge := 86400
@@ -68,16 +68,9 @@ func (s *amapTileService) Tile(ctx context.Context, style TileStyle, z, x, y int
 		return &TileResult{Data: bufs[0], MaxAge: maxAge}, nil
 	}
 
-	base, ok := decodeAny(bufs[0])
+	base, ok := blendLayers(bufs)
 	if !ok {
 		return nil, nil
-	}
-	for i := 1; i < len(layers); i++ {
-		over, ok := decodeAny(bufs[i])
-		if !ok {
-			continue
-		}
-		blendNRGBA(base, over)
 	}
 
 	var out bytes.Buffer
@@ -85,6 +78,35 @@ func (s *amapTileService) Tile(ctx context.Context, style TileStyle, z, x, y int
 		return nil, fmt.Errorf("encode tile: %w", err)
 	}
 	return &TileResult{Data: out.Bytes(), MaxAge: maxAge}, nil
+}
+
+func hasTileData(bufs [][]byte) bool {
+	for _, buf := range bufs {
+		if len(buf) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// blendLayers 按图层顺序合并所有成功解码的图层，跳过下载或解码失败的图层。
+func blendLayers(bufs [][]byte) (*image.NRGBA, bool) {
+	var base *image.NRGBA
+	for _, buf := range bufs {
+		if len(buf) == 0 {
+			continue
+		}
+		over, ok := decodeAny(buf)
+		if !ok {
+			continue
+		}
+		if base == nil {
+			base = over
+			continue
+		}
+		blendNRGBA(base, over)
+	}
+	return base, base != nil
 }
 
 func (s *amapTileService) fetchTile(ctx context.Context, url string) []byte {
