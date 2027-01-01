@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/md5"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"math"
 	"sort"
@@ -12,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/imroc/req/v3"
+	"github.com/soladxy/oyasumi/internal/pkg/logger"
 )
 
 const (
@@ -43,18 +43,99 @@ func (s *nominatimService) Status() NominatimStatus {
 	}
 }
 
-func (s *nominatimService) Search(ctx context.Context, params NominatimSearchParams) ([]*NominatimPlace, error) {
-	q := params.Query
-	out := make([]*NominatimPlace, 0)
-	errMsg := ""
-	fatal := false
+// placeCandidate 是搜索过程中的内部条目，缓存数值坐标避免反复解析字符串。
+type placeCandidate struct {
+	place *NominatimPlace
+	lat   float64
+	lon   float64
+}
 
-	var placeResp amapAPIResponse
+func logAMapStatus(ctx context.Context, endpoint string, status amapStatus) {
+	logger.WithContext(ctx).Warnf(
+		"amap %s failed: %s (%s)",
+		endpoint,
+		status.Info.String(),
+		status.Infocode.String(),
+	)
+}
+
+func (s *nominatimService) Search(ctx context.Context, params NominatimSearchParams) ([]*NominatimPlace, error) {
+	poiCandidates, err := s.searchPOIs(ctx, params.Query, params.Limit)
+	if err != nil {
+		return nil, err
+	}
+
+	geoCandidates, err := s.searchGeocodes(ctx, params.Query)
+	if err != nil {
+		return nil, err
+	}
+
+	candidates := mergeCandidates(poiCandidates, geoCandidates)
+	if params.Viewbox != nil {
+		candidates = applyViewbox(candidates, *params.Viewbox, params.Bounded)
+	}
+	if len(candidates) > params.Limit {
+		candidates = candidates[:params.Limit]
+	}
+	return placesFromCandidates(candidates), nil
+}
+
+func mergeCandidates(pois, geocodes []placeCandidate) []placeCandidate {
+	merged := make([]placeCandidate, 0, len(pois)+len(geocodes))
+	seenIDs := make(map[int64]struct{}, len(pois))
+	for _, candidate := range pois {
+		if _, exists := seenIDs[candidate.place.PlaceID]; exists {
+			continue
+		}
+		seenIDs[candidate.place.PlaceID] = struct{}{}
+		merged = append(merged, candidate)
+	}
+	for _, candidate := range geocodes {
+		if hasNearbyCandidate(merged, candidate.lat, candidate.lon) {
+			continue
+		}
+		merged = append(merged, candidate)
+	}
+	return merged
+}
+
+func applyViewbox(candidates []placeCandidate, vb NominatimViewbox, bounded bool) []placeCandidate {
+	left, top, right, bottom := normalizeViewbox(vb)
+	if bounded {
+		filtered := make([]placeCandidate, 0, len(candidates))
+		for _, candidate := range candidates {
+			if candidate.lon >= left && candidate.lon <= right &&
+				candidate.lat >= bottom && candidate.lat <= top {
+				filtered = append(filtered, candidate)
+			}
+		}
+		candidates = filtered
+	}
+	cx := (left + right) / 2
+	cy := (top + bottom) / 2
+	sort.SliceStable(candidates, func(i, j int) bool {
+		di := math.Hypot(candidates[i].lon-cx, candidates[i].lat-cy)
+		dj := math.Hypot(candidates[j].lon-cx, candidates[j].lat-cy)
+		return di < dj
+	})
+	return candidates
+}
+
+func placesFromCandidates(candidates []placeCandidate) []*NominatimPlace {
+	places := make([]*NominatimPlace, len(candidates))
+	for i, candidate := range candidates {
+		places[i] = candidate.place
+	}
+	return places
+}
+
+func (s *nominatimService) searchPOIs(ctx context.Context, q string, limit int) ([]placeCandidate, error) {
+	var data amapPlaceTextResponse
 	resp, err := s.client.R().
 		SetContext(ctx).
 		SetQueryParams(map[string]string{
 			"keywords":   q,
-			"offset":     strconv.Itoa(min(25, max(params.Limit, 10))),
+			"offset":     strconv.Itoa(min(25, max(limit, 10))),
 			"page":       "1",
 			"extensions": "base",
 		}).
@@ -62,25 +143,26 @@ func (s *nominatimService) Search(ctx context.Context, params NominatimSearchPar
 	if err != nil {
 		return nil, fmt.Errorf("place/text: %w", err)
 	}
-	if err := resp.UnmarshalJson(&placeResp); err != nil {
+	if err := resp.UnmarshalJson(&data); err != nil {
 		return nil, fmt.Errorf("place/text: %w", err)
 	}
-	if string(placeResp.Status) != "1" {
-		errMsg = fmt.Sprintf("place/text: %s (%s)", placeResp.Info, placeResp.Infocode)
-		fatal = fatal || strings.HasPrefix(string(placeResp.Infocode), "10")
-	}
-	for i := range placeResp.Pois {
-		item := poiToNominatim(&placeResp.Pois[i])
-		if item == nil {
-			continue
-		}
-		if !containsPlaceID(out, item.PlaceID) {
-			out = append(out, item)
-		}
+	if !data.isOK() {
+		logAMapStatus(ctx, "place/text", data.amapStatus)
+		return nil, nil
 	}
 
-	var geoResp amapAPIResponse
-	resp, err = s.client.R().
+	candidates := make([]placeCandidate, 0, len(data.Pois))
+	for i := range data.Pois {
+		if candidate := poiToNominatim(&data.Pois[i]); candidate != nil {
+			candidates = append(candidates, *candidate)
+		}
+	}
+	return candidates, nil
+}
+
+func (s *nominatimService) searchGeocodes(ctx context.Context, q string) ([]placeCandidate, error) {
+	var data amapGeocodeResponse
+	resp, err := s.client.R().
 		SetContext(ctx).
 		SetQueryParams(map[string]string{
 			"address": q,
@@ -90,74 +172,46 @@ func (s *nominatimService) Search(ctx context.Context, params NominatimSearchPar
 	if err != nil {
 		return nil, fmt.Errorf("geocode/geo: %w", err)
 	}
-	if err := resp.UnmarshalJson(&geoResp); err != nil {
+	if err := resp.UnmarshalJson(&data); err != nil {
 		return nil, fmt.Errorf("geocode/geo: %w", err)
 	}
-	if string(geoResp.Status) != "1" && len(out) == 0 {
-		if errMsg == "" {
-			errMsg = fmt.Sprintf("geocode/geo: %s (%s)", geoResp.Info, geoResp.Infocode)
-		}
-		fatal = fatal || strings.HasPrefix(string(geoResp.Infocode), "10")
-	}
-	for i := range geoResp.Geocodes {
-		item := geocodeToNominatim(&geoResp.Geocodes[i])
-		if item == nil {
-			continue
-		}
-		dup := false
-		for _, existing := range out {
-			if math.Abs(parseNum(existing.Lat)-parseNum(item.Lat)) < 0.0005 &&
-				math.Abs(parseNum(existing.Lon)-parseNum(item.Lon)) < 0.0005 {
-				dup = true
-				break
-			}
-		}
-		if !dup {
-			out = append(out, item)
-		}
+	if !data.isOK() {
+		logAMapStatus(ctx, "geocode/geo", data.amapStatus)
+		return nil, nil
 	}
 
-	final := out
-	if params.Viewbox != nil {
-		left, top, right, bottom := params.Viewbox.Left, params.Viewbox.Top, params.Viewbox.Right, params.Viewbox.Bottom
-		if left > right {
-			left, right = right, left
+	candidates := make([]placeCandidate, 0, len(data.Geocodes))
+	for i := range data.Geocodes {
+		if candidate := geocodeToNominatim(&data.Geocodes[i]); candidate != nil {
+			candidates = append(candidates, *candidate)
 		}
-		if bottom > top {
-			bottom, top = top, bottom
-		}
-		cx := (left + right) / 2
-		cy := (top + bottom) / 2
-		if params.Bounded {
-			filtered := make([]*NominatimPlace, 0, len(final))
-			for _, item := range final {
-				lon := parseNum(item.Lon)
-				lat := parseNum(item.Lat)
-				if lon >= left && lon <= right && lat >= bottom && lat <= top {
-					filtered = append(filtered, item)
-				}
-			}
-			final = filtered
-		}
-		sort.SliceStable(final, func(i, j int) bool {
-			di := math.Hypot(parseNum(final[i].Lon)-cx, parseNum(final[i].Lat)-cy)
-			dj := math.Hypot(parseNum(final[j].Lon)-cx, parseNum(final[j].Lat)-cy)
-			return di < dj
-		})
 	}
+	return candidates, nil
+}
 
-	if fatal && len(final) == 0 {
-		return nil, errors.New(errMsg)
+func normalizeViewbox(vb NominatimViewbox) (left, top, right, bottom float64) {
+	left, top, right, bottom = vb.Left, vb.Top, vb.Right, vb.Bottom
+	if left > right {
+		left, right = right, left
 	}
-	if len(final) > params.Limit {
-		final = final[:params.Limit]
+	if bottom > top {
+		bottom, top = top, bottom
 	}
-	return final, nil
+	return left, top, right, bottom
+}
+
+func hasNearbyCandidate(candidates []placeCandidate, lat, lon float64) bool {
+	for _, candidate := range candidates {
+		if math.Abs(candidate.lat-lat) < 0.0005 && math.Abs(candidate.lon-lon) < 0.0005 {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *nominatimService) Reverse(ctx context.Context, lat, lon float64) (*NominatimPlace, error) {
 	location := fmt.Sprintf("%.6f,%.6f", lon, lat)
-	var r amapAPIResponse
+	var data amapRegeoResponse
 	resp, err := s.client.R().
 		SetContext(ctx).
 		SetQueryParams(map[string]string{
@@ -169,21 +223,17 @@ func (s *nominatimService) Reverse(ctx context.Context, lat, lon float64) (*Nomi
 	if err != nil {
 		return nil, fmt.Errorf("regeo: %w", err)
 	}
-	if err := resp.UnmarshalJson(&r); err != nil {
+	if err := resp.UnmarshalJson(&data); err != nil {
 		return nil, fmt.Errorf("regeo: %w", err)
 	}
-	if string(r.Status) != "1" {
-		return nil, fmt.Errorf("regeo: %s (%s)", r.Info, r.Infocode)
+	if !data.isOK() {
+		return nil, fmt.Errorf("regeo: %s (%s)", data.Info, data.Infocode)
 	}
 
-	var rg *amapRegeocode
-	if r.Regeocode != nil {
-		rg = r.Regeocode
-	}
-	addr := ""
+	var addr string
 	var comp *amapAddressComponent
-	if rg != nil {
-		addr = string(rg.FormattedAddress)
+	if rg := data.Regeocode; rg != nil {
+		addr = rg.FormattedAddress.String()
 		comp = rg.AddressComponent
 	}
 	if addr == "" {
@@ -192,21 +242,13 @@ func (s *nominatimService) Reverse(ctx context.Context, lat, lon float64) (*Nomi
 
 	province, city, district, township := "", "", "", ""
 	if comp != nil {
-		province = string(comp.Province)
-		city = string(comp.City)
-		district = string(comp.District)
-		township = string(comp.Township)
+		province = comp.Province.String()
+		city = comp.City.String()
+		district = comp.District.String()
+		township = comp.Township.String()
 	}
-	if city == "" {
-		city = province
-	}
-	name := township
-	if name == "" {
-		name = district
-	}
-	if name == "" {
-		name = city
-	}
+	city = firstNonEmpty(city, province)
+	name := firstNonEmpty(township, district, city)
 
 	p := placeID("regeo", location)
 	return &NominatimPlace{
@@ -215,8 +257,8 @@ func (s *nominatimService) Reverse(ctx context.Context, lat, lon float64) (*Nomi
 		OSMType:     "node",
 		OSMID:       p % 1000000000,
 		BoundingBox: bbox(lon, lat, 0.002),
-		Lat:         strconv.FormatFloat(lat, 'f', 6, 64),
-		Lon:         strconv.FormatFloat(lon, 'f', 6, 64),
+		Lat:         formatCoord(lat),
+		Lon:         formatCoord(lon),
 		DisplayName: addr,
 		Name:        name,
 		Class:       "place",
@@ -237,21 +279,37 @@ func (s *nominatimService) Reverse(ctx context.Context, lat, lon float64) (*Nomi
 	}, nil
 }
 
-func containsPlaceID(items []*NominatimPlace, id int64) bool {
-	for _, item := range items {
-		if item.PlaceID == id {
-			return true
+func firstNonEmpty(values ...string) string {
+	for _, v := range values {
+		if v != "" {
+			return v
 		}
 	}
-	return false
+	return ""
 }
 
-func parseNum(s string) float64 {
-	n, err := strconv.ParseFloat(strings.TrimSpace(s), 64)
-	if err != nil {
-		return 0
+func parseLocation(location string) (lon, lat float64, ok bool) {
+	parts := strings.Split(location, ",")
+	if len(parts) < 2 {
+		return 0, 0, false
 	}
-	return n
+	lon, ok = parseFiniteNumber(parts[0])
+	if !ok {
+		return 0, 0, false
+	}
+	lat, ok = parseFiniteNumber(parts[1])
+	if !ok {
+		return 0, 0, false
+	}
+	return lon, lat, true
+}
+
+func parseFiniteNumber(s string) (float64, bool) {
+	n, err := strconv.ParseFloat(strings.TrimSpace(s), 64)
+	if err != nil || math.IsNaN(n) || math.IsInf(n, 0) {
+		return 0, false
+	}
+	return n, true
 }
 
 var levelMap = map[string]levelClass{
@@ -271,26 +329,46 @@ var levelMap = map[string]levelClass{
 	"未知":     {"place", "unknown", 0.3},
 }
 
+var unknownLevelClass = levelClass{Class: "place", Type: "unknown", Importance: 0.3}
+
+func levelClassFor(level string) levelClass {
+	if lc, ok := levelMap[level]; ok {
+		return lc
+	}
+	return unknownLevelClass
+}
+
 func placeID(parts ...string) int64 {
 	sum := md5.Sum([]byte(strings.Join(parts, "|")))
 	h := hex.EncodeToString(sum[:])[:12]
-	n, _ := strconv.ParseInt(h, 16, 64)
+	n, err := strconv.ParseInt(h, 16, 64)
+	if err != nil {
+		panic(fmt.Sprintf("invalid place id hash %q: %v", h, err))
+	}
 	return n
 }
 
 func bbox(lon, lat, d float64) []string {
 	return []string{
-		strconv.FormatFloat(lat-d, 'f', 6, 64),
-		strconv.FormatFloat(lat+d, 'f', 6, 64),
-		strconv.FormatFloat(lon-d, 'f', 6, 64),
-		strconv.FormatFloat(lon+d, 'f', 6, 64),
+		formatCoord(lat - d),
+		formatCoord(lat + d),
+		formatCoord(lon - d),
+		formatCoord(lon + d),
 	}
 }
 
-func classifyFromType(typeStr string) (string, string, float64) {
-	raw := strings.Split(typeStr, ";")
-	parts := make([]string, 0, len(raw))
-	for _, part := range raw {
+func formatCoord(v float64) string {
+	return strconv.FormatFloat(v, 'f', 6, 64)
+}
+
+func formatNumber(v float64) string {
+	return strconv.FormatFloat(v, 'f', -1, 64)
+}
+
+func classifyPOIType(typeStr string) (class, typ string, importance float64) {
+	rawParts := strings.Split(typeStr, ";")
+	parts := make([]string, 0, len(rawParts))
+	for _, part := range rawParts {
 		if part != "" {
 			parts = append(parts, part)
 		}
@@ -298,151 +376,136 @@ func classifyFromType(typeStr string) (string, string, float64) {
 	if len(parts) == 0 {
 		return "place", "poi", 0.4
 	}
-	importance := 0.5
+	importance = 0.5
 	if len(parts) >= 3 {
 		importance = 0.55
 	}
-	return "poi", parts[len(parts)-1], importance
+	return "amenity", parts[len(parts)-1], importance
 }
 
-func poiToNominatim(poi *amapPOI) *NominatimPlace {
-	loc := string(poi.Location)
-	if !strings.Contains(loc, ",") {
-		return nil
-	}
-	parts := strings.Split(loc, ",")
-	lon := parseNum(parts[0])
-	lat := parseNum(parts[1])
-	name := string(poi.Name)
-	addr := string(poi.Address)
-	district := string(poi.Adname)
-	city := string(poi.Cityname)
-	prov := string(poi.Pname)
-	bits := []string{name}
-	for _, b := range []string{addr, district, city, prov} {
-		if b == "" {
+func dedupeNonEmpty(values ...string) []string {
+	seen := make(map[string]struct{}, len(values))
+	result := make([]string, 0, len(values))
+	for _, v := range values {
+		if v == "" {
 			continue
 		}
-		found := false
-		for _, existing := range bits {
-			if existing == b {
-				found = true
-				break
-			}
+		if _, ok := seen[v]; ok {
+			continue
 		}
-		if !found {
-			bits = append(bits, b)
-		}
+		seen[v] = struct{}{}
+		result = append(result, v)
 	}
-	displayBits := make([]string, 0, len(bits))
-	for _, b := range bits {
-		if b != "" {
-			displayBits = append(displayBits, b)
-		}
-	}
+	return result
+}
 
-	cls, typ, importance := classifyFromType(string(poi.Type))
-	if cls == "poi" {
-		cls = "amenity"
+func joinNonEmpty(sep string, values ...string) string {
+	parts := make([]string, 0, len(values))
+	for _, v := range values {
+		if v != "" {
+			parts = append(parts, v)
+		}
 	}
-	pid := string(poi.ID)
+	return strings.Join(parts, sep)
+}
+
+func poiToNominatim(poi *amapPOI) *placeCandidate {
+	lon, lat, ok := parseLocation(poi.Location.String())
+	if !ok {
+		return nil
+	}
+	name := poi.Name.String()
+	addr := poi.Address.String()
+	district := poi.Adname.String()
+	city := poi.Cityname.String()
+	prov := poi.Pname.String()
+
+	cls, typ, importance := classifyPOIType(poi.Type.String())
+	pid := poi.ID.String()
 	if pid == "" {
 		pid = formatNumber(lon) + "," + formatNumber(lat)
 	}
 	p := placeID("poi", pid)
-	return &NominatimPlace{
-		PlaceID:     p,
-		Licence:     amapLicence,
-		OSMType:     "node",
-		OSMID:       p % 1000000000,
-		BoundingBox: bbox(lon, lat, 0.0015),
-		Lat:         strconv.FormatFloat(lat, 'f', 6, 64),
-		Lon:         strconv.FormatFloat(lon, 'f', 6, 64),
-		DisplayName: strings.Join(displayBits, ", "),
-		Name:        name,
-		Class:       cls,
-		Type:        typ,
-		Importance:  importance,
-		AddressType: typ,
-		Address: poiAddress{
+	return &placeCandidate{
+		lat: lat,
+		lon: lon,
+		place: &NominatimPlace{
+			PlaceID:     p,
+			Licence:     amapLicence,
+			OSMType:     "node",
+			OSMID:       p % 1000000000,
+			BoundingBox: bbox(lon, lat, 0.0015),
+			Lat:         formatCoord(lat),
+			Lon:         formatCoord(lon),
+			DisplayName: strings.Join(dedupeNonEmpty(name, addr, district, city, prov), ", "),
 			Name:        name,
-			Road:        addr,
-			Suburb:      district,
-			City:        city,
-			State:       prov,
-			Country:     "中国",
-			CountryCode: "cn",
+			Class:       cls,
+			Type:        typ,
+			Importance:  importance,
+			AddressType: typ,
+			Address: poiAddress{
+				Name:        name,
+				Road:        addr,
+				Suburb:      district,
+				City:        city,
+				State:       prov,
+				Country:     "中国",
+				CountryCode: "cn",
+			},
+			Source:           "amap_poi",
+			CoordinateSystem: "GCJ-02",
 		},
-		Source:           "amap_poi",
-		CoordinateSystem: "GCJ-02",
 	}
 }
 
-func geocodeToNominatim(g *amapGeocode) *NominatimPlace {
-	loc := string(g.Location)
-	if !strings.Contains(loc, ",") {
+func geocodeToNominatim(g *amapGeocode) *placeCandidate {
+	lon, lat, ok := parseLocation(g.Location.String())
+	if !ok {
 		return nil
 	}
-	parts := strings.Split(loc, ",")
-	lon := parseNum(parts[0])
-	lat := parseNum(parts[1])
-	formatted := string(g.FormattedAddress)
-	district := string(g.District)
-	city := string(g.City)
-	if city == "" {
-		city = string(g.CityCode)
-	}
-	prov := string(g.Province)
-	level := string(g.Level)
-	if level == "" {
-		level = "未知"
-	}
-	lc, ok := levelMap[level]
-	if !ok {
-		lc = levelMap["未知"]
-	}
+	formatted := g.FormattedAddress.String()
+	district := g.District.String()
+	city := firstNonEmpty(g.City.String(), g.CityCode.String())
+	prov := g.Province.String()
+	lc := levelClassFor(g.Level.String())
+
 	name := district
 	if formatted != "" {
 		name = strings.SplitN(formatted, ",", 2)[0]
 	}
 	displayName := formatted
 	if displayName == "" {
-		bits := make([]string, 0, 4)
-		for _, b := range []string{name, district, city, prov} {
-			if b != "" {
-				bits = append(bits, b)
-			}
-		}
-		displayName = strings.Join(bits, ", ")
+		displayName = joinNonEmpty(", ", name, district, city, prov)
 	}
-	p := placeID("geo", formatNumber(lon)+","+formatNumber(lat))
-	return &NominatimPlace{
-		PlaceID:     p,
-		Licence:     amapLicence,
-		OSMType:     "node",
-		OSMID:       p % 1000000000,
-		BoundingBox: bbox(lon, lat, 0.004),
-		Lat:         strconv.FormatFloat(lat, 'f', 6, 64),
-		Lon:         strconv.FormatFloat(lon, 'f', 6, 64),
-		DisplayName: displayName,
-		Name:        name,
-		Class:       lc.Class,
-		Type:        lc.Type,
-		Importance:  lc.Importance,
-		AddressType: lc.Type,
-		Address: geocodeAddress{
-			Name:        name,
-			Suburb:      district,
-			City:        city,
-			State:       prov,
-			Country:     "中国",
-			CountryCode: "cn",
-		},
-		Source:           "amap_geocode",
-		CoordinateSystem: "GCJ-02",
-	}
-}
 
-func formatNumber(v float64) string {
-	return strconv.FormatFloat(v, 'f', -1, 64)
+	p := placeID("geo", formatNumber(lon)+","+formatNumber(lat))
+	return &placeCandidate{
+		lat: lat,
+		lon: lon,
+		place: &NominatimPlace{
+			PlaceID:     p,
+			Licence:     amapLicence,
+			OSMType:     "node",
+			OSMID:       p % 1000000000,
+			BoundingBox: bbox(lon, lat, 0.004),
+			Lat:         formatCoord(lat),
+			Lon:         formatCoord(lon),
+			DisplayName: displayName,
+			Name:        name,
+			Class:       lc.Class,
+			Type:        lc.Type,
+			Importance:  lc.Importance,
+			AddressType: lc.Type,
+			Address: geocodeAddress{
+				Name:        name,
+				Suburb:      district,
+				City:        city,
+				State:       prov,
+				Country:     "中国",
+				CountryCode: "cn",
+			},
+			Source:           "amap_geocode",
+			CoordinateSystem: "GCJ-02",
+		},
+	}
 }

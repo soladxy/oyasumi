@@ -2,6 +2,7 @@ package controller
 
 import (
 	"context"
+	"errors"
 	"math"
 	"net/http"
 	"strconv"
@@ -60,72 +61,29 @@ func (h *NominatimController) Status(_ context.Context, req *NominatimStatusRequ
 }
 
 func (h *NominatimController) Search(ctx context.Context, req *NominatimSearchRequest) (*web.RawResponse, error) {
-	q := strings.TrimSpace(req.Q)
-	if q == "" {
-		q = strings.TrimSpace(req.Query)
-	}
-	if q == "" {
-		q = strings.TrimSpace(strings.Join(nonEmptyStrings(
-			req.Street,
-			req.City,
-			req.State,
-			req.Country,
-		), " "))
-	}
+	q := searchQuery(req)
 	if q == "" {
 		return nominatimJSON(http.StatusBadRequest, nominatimErrorResponse{
 			Error: "Query string is required",
 		})
 	}
 
-	limit := 10
 	rawLimit := req.Limit
 	if rawLimit == "" {
 		rawLimit = req.LimitAlt
 	}
-	if rawLimit != "" {
-		if n, err := strconv.Atoi(strings.TrimSpace(rawLimit)); err == nil {
-			limit = n
-		}
-	}
-	limit = max(1, min(40, limit))
-
-	bounded := false
-	switch strings.ToLower(req.Bounded) {
-	case "1", "true", "yes":
-		bounded = true
-	}
-
-	var viewbox *service.NominatimViewbox
-	if raw := req.Viewbox; raw != "" {
-		parts := strings.Split(raw, ",")
-		if len(parts) == 4 {
-			values := make([]float64, 4)
-			ok := true
-			for i, part := range parts {
-				n, err := strconv.ParseFloat(strings.TrimSpace(part), 64)
-				if err != nil || math.IsNaN(n) {
-					ok = false
-					break
-				}
-				values[i] = n
-			}
-			if ok {
-				viewbox = &service.NominatimViewbox{
-					Left:   values[0],
-					Top:    values[1],
-					Right:  values[2],
-					Bottom: values[3],
-				}
-			}
-		}
+	viewbox, err := parseViewbox(req.Viewbox)
+	if err != nil {
+		return nominatimJSON(http.StatusBadRequest, nominatimErrorResponse{
+			Error: err.Error(),
+		})
 	}
 
 	places, err := h.svc.Search(ctx, service.NominatimSearchParams{
 		Query:   q,
-		Limit:   limit,
+		Limit:   parseLimit(rawLimit),
 		Viewbox: viewbox,
-		Bounded: bounded,
+		Bounded: parseBounded(req.Bounded),
 	})
 	if err != nil {
 		return nominatimJSON(http.StatusInternalServerError, nominatimErrorResponse{
@@ -136,9 +94,9 @@ func (h *NominatimController) Search(ctx context.Context, req *NominatimSearchRe
 }
 
 func (h *NominatimController) Reverse(ctx context.Context, req *NominatimReverseRequest) (*web.RawResponse, error) {
-	lat, errLat := strconv.ParseFloat(strings.TrimSpace(req.Lat), 64)
-	lon, errLon := strconv.ParseFloat(strings.TrimSpace(req.Lon), 64)
-	if errLat != nil || errLon != nil || math.IsNaN(lat) || math.IsNaN(lon) {
+	lat, okLat := parseCoordinate(req.Lat)
+	lon, okLon := parseCoordinate(req.Lon)
+	if !okLat || !okLon {
 		return nominatimJSON(http.StatusBadRequest, nominatimErrorResponse{
 			Error: "Parameters 'lat' and 'lon' are required",
 		})
@@ -163,12 +121,69 @@ func (h *NominatimController) Reverse(ctx context.Context, req *NominatimReverse
 	return nominatimJSON(http.StatusOK, place)
 }
 
-func nonEmptyStrings(values ...string) []string {
-	result := make([]string, 0, len(values))
-	for _, v := range values {
-		if v != "" {
-			result = append(result, v)
+func searchQuery(req *NominatimSearchRequest) string {
+	if q := strings.TrimSpace(req.Q); q != "" {
+		return q
+	}
+	if q := strings.TrimSpace(req.Query); q != "" {
+		return q
+	}
+	parts := make([]string, 0, 4)
+	for _, part := range []string{req.Street, req.City, req.State, req.Country} {
+		if part = strings.TrimSpace(part); part != "" {
+			parts = append(parts, part)
 		}
 	}
-	return result
+	return strings.Join(parts, " ")
+}
+
+func parseLimit(raw string) int {
+	limit := 10
+	if raw = strings.TrimSpace(raw); raw != "" {
+		if n, err := strconv.Atoi(raw); err == nil {
+			limit = n
+		}
+	}
+	return max(1, min(40, limit))
+}
+
+func parseBounded(raw string) bool {
+	switch strings.ToLower(raw) {
+	case "1", "true", "yes":
+		return true
+	default:
+		return false
+	}
+}
+
+func parseViewbox(raw string) (*service.NominatimViewbox, error) {
+	if raw == "" {
+		return nil, nil
+	}
+	parts := strings.Split(raw, ",")
+	if len(parts) != 4 {
+		return nil, errors.New("invalid viewbox parameter")
+	}
+	values := make([]float64, 4)
+	for i, part := range parts {
+		n, ok := parseCoordinate(part)
+		if !ok || math.IsInf(n, 0) {
+			return nil, errors.New("invalid viewbox parameter")
+		}
+		values[i] = n
+	}
+	return &service.NominatimViewbox{
+		Left:   values[0],
+		Top:    values[1],
+		Right:  values[2],
+		Bottom: values[3],
+	}, nil
+}
+
+func parseCoordinate(raw string) (float64, bool) {
+	n, err := strconv.ParseFloat(strings.TrimSpace(raw), 64)
+	if err != nil || math.IsNaN(n) {
+		return 0, false
+	}
+	return n, true
 }

@@ -25,22 +25,27 @@ type NominatimStatus struct {
 }
 
 type NominatimPlace struct {
-	PlaceID          int64    `json:"place_id"`
-	Licence          string   `json:"licence"`
-	OSMType          string   `json:"osm_type"`
-	OSMID            int64    `json:"osm_id"`
-	BoundingBox      []string `json:"boundingbox"`
-	Lat              string   `json:"lat"`
-	Lon              string   `json:"lon"`
-	DisplayName      string   `json:"display_name"`
-	Name             string   `json:"name"`
-	Class            string   `json:"class"`
-	Type             string   `json:"type"`
-	Importance       float64  `json:"importance"`
-	AddressType      string   `json:"addresstype"`
-	Address          any      `json:"address"`
-	Source           string   `json:"source"`
-	CoordinateSystem string   `json:"coordinate_system"`
+	PlaceID          int64            `json:"place_id"`
+	Licence          string           `json:"licence"`
+	OSMType          string           `json:"osm_type"`
+	OSMID            int64            `json:"osm_id"`
+	BoundingBox      []string         `json:"boundingbox"`
+	Lat              string           `json:"lat"`
+	Lon              string           `json:"lon"`
+	DisplayName      string           `json:"display_name"`
+	Name             string           `json:"name"`
+	Class            string           `json:"class"`
+	Type             string           `json:"type"`
+	Importance       float64          `json:"importance"`
+	AddressType      string           `json:"addresstype"`
+	Address          NominatimAddress `json:"address"`
+	Source           string           `json:"source"`
+	CoordinateSystem string           `json:"coordinate_system"`
+}
+
+// NominatimAddress 是地址详情的封闭接口，仅由本包内的三种地址结构实现。
+type NominatimAddress interface {
+	isNominatimAddress()
 }
 
 type poiAddress struct {
@@ -53,6 +58,8 @@ type poiAddress struct {
 	CountryCode string `json:"country_code"`
 }
 
+func (poiAddress) isNominatimAddress() {}
+
 type geocodeAddress struct {
 	Name        string `json:"name"`
 	Suburb      string `json:"suburb"`
@@ -61,6 +68,8 @@ type geocodeAddress struct {
 	Country     string `json:"country"`
 	CountryCode string `json:"country_code"`
 }
+
+func (geocodeAddress) isNominatimAddress() {}
 
 type reverseAddress struct {
 	Name        string `json:"name"`
@@ -72,18 +81,36 @@ type reverseAddress struct {
 	CountryCode string `json:"country_code"`
 }
 
+func (reverseAddress) isNominatimAddress() {}
+
 type levelClass struct {
 	Class      string
 	Type       string
 	Importance float64
 }
 
-type amapAPIResponse struct {
-	Status    flexString     `json:"status"`
-	Info      flexString     `json:"info"`
-	Infocode  flexString     `json:"infocode"`
-	Pois      []amapPOI      `json:"pois"`
-	Geocodes  []amapGeocode  `json:"geocodes"`
+type amapStatus struct {
+	Status   flexString `json:"status"`
+	Info     flexString `json:"info"`
+	Infocode flexString `json:"infocode"`
+}
+
+func (s amapStatus) isOK() bool {
+	return s.Status == "1"
+}
+
+type amapPlaceTextResponse struct {
+	amapStatus
+	Pois []amapPOI `json:"pois"`
+}
+
+type amapGeocodeResponse struct {
+	amapStatus
+	Geocodes []amapGeocode `json:"geocodes"`
+}
+
+type amapRegeoResponse struct {
+	amapStatus
 	Regeocode *amapRegeocode `json:"regeocode"`
 }
 
@@ -123,6 +150,10 @@ type amapAddressComponent struct {
 // flexString 兼容高德返回字符串、数组或带 name 字段对象的情况。
 type flexString string
 
+func (s flexString) String() string {
+	return string(s)
+}
+
 func (s *flexString) UnmarshalJSON(data []byte) error {
 	var v any
 	if err := json.Unmarshal(data, &v); err != nil {
@@ -140,10 +171,7 @@ func cleanValue(v any) string {
 		if len(val) == 0 {
 			return ""
 		}
-		if first, ok := val[0].(string); ok {
-			return first
-		}
-		return ""
+		return cleanValue(val[0])
 	case map[string]any:
 		if name, ok := val["name"].(string); ok {
 			return name
