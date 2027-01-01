@@ -8,6 +8,7 @@ services:
     environment:
       HTTP_ADDR: "${HTTP_ADDR:-:18848}"
       LOG_LEVEL: "${LOG_LEVEL:-info}"
+      LOG_FILE: "${LOG_FILE:-logs/oyasumi.log}"
       NOMINATIM_RPS: "${NOMINATIM_RPS:-5}"
       NOMINATIM_BURST: "${NOMINATIM_BURST:-10}"
       MCP_TOKEN: "${MCP_TOKEN:-}"
@@ -17,6 +18,8 @@ services:
       DB_PASSWORD: "${DB_PASSWORD:-oyasumi}"
       DB_NAME: "${DB_NAME:-oyasumi}"
       DB_SSLMODE: "${DB_SSLMODE:-disable}"
+    volumes:
+      - logs:/app/logs
     depends_on:
       postgres:
         condition: service_healthy
@@ -44,6 +47,7 @@ services:
 
 volumes:
   pgdata:
+  logs:
 
 networks:
   web-net:

@@ -23,6 +23,7 @@ ENV TZ=Asia/Shanghai
 
 WORKDIR /app
 COPY --from=builder /out/oyasumi /app/oyasumi
+RUN mkdir -p /app/logs && chown -R app:app /app
 
 USER app
 EXPOSE 18848

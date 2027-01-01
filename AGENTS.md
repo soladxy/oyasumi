@@ -60,7 +60,8 @@
 - `HealthController` 暴露 `ping` tool（与 `GET /api/ping` 共用逻辑）；`DailyController` 暴露 `daily_poem`、`daily_quote` tool（与 HTTP 每日接口共用逻辑）。Nominatim、瓦片等暂未接入 MCP tools。
 
 ## 日志
-- 启动时调用一次 `logger.Init`；之后统一用 `logger.WithContext(ctx)`（不要用 logrus 默认 logger），以携带 `request_id`。
+- 启动时调用一次 `logger.Init(cfg.Log)`；之后统一用 `logger.WithContext(ctx)`（不要用 logrus 默认 logger），以携带 `request_id`。
+- 日志始终输出到 stdout（带颜色）；`LOG_FILE` 非空时通过 logrus hook + `lestrrat-go/file-rotatelogs` 写入本地文件，文件内容使用无颜色格式（`File` 留空可禁用）。默认 `logs/oyasumi.log`（符号链接指向当天文件），按天切割为同目录 `oyasumi-YYYY-MM-DD.log`，保留 7 天；docker-compose 挂载 `logs` 卷到 `/app/logs`。
 - 日志使用自定义彩色 TextFormatter，固定格式，不按环境切换；字段 key（含 `msg`）蓝色（ANSI 颜色序列）、value 保持默认色并原样输出（不再用 `strconv.Quote` 加外层引号，JSON 可直接阅读/复制），仅用 `lineEscaper` 把 `\n`/`\r`/`\t` 转为字面 `\n`/`\r`/`\t` 保证单行日志；注意由于 value 可能含裸空格，外部脚本解析不宜按空格切分。
 - 不做框架内部日志桥接（不接管 Fiber `fiber/log`、fasthttp、`req.SetLogger`、MCP SDK `slog.Logger`），避免适配器代码和伪造 `Caller` 的维护成本；因此 MCP SDK 内部日志按 SDK 默认被 `slog.DiscardHandler` 丢弃，Fiber/fasthttp/req 内部日志保持各自默认行为。需要看到统一格式的是业务侧日志：access、recover/ErrorHandler、GORM trace 和 httpclient 出站日志。
 - 中间件顺序：requestid → 自定义 logger → recover；`server.go` 中 `PassLocalsToContext: true` 是 `request_id` 进入 context 的前提。

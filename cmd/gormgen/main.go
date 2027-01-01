@@ -14,7 +14,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	if err := logger.Init(cfg.Log.Level); err != nil {
+	if err := logger.Init(cfg.Log); err != nil {
 		log.Fatal(err)
 	}
 	db, err := database.NewPostgres(cfg.Database)

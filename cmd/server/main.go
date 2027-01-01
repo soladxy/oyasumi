@@ -22,7 +22,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	if err := logger.Init(cfg.Log.Level); err != nil {
+	if err := logger.Init(cfg.Log); err != nil {
 		return err
 	}
 

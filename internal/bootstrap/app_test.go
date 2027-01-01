@@ -26,7 +26,7 @@ func (f *fakeHealthService) Ping(context.Context) (*model.AppTest, error) {
 }
 
 func TestMain(m *testing.M) {
-	_ = logger.Init("error")
+	_ = logger.Init(config.LogConfig{Level: "error"})
 	os.Exit(m.Run())
 }
 

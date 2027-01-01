@@ -23,6 +23,8 @@ type HTTPConfig struct {
 
 type LogConfig struct {
 	Level string
+	// File 为本地日志文件路径，为空时不写文件。
+	File string
 }
 
 type DatabaseConfig struct {
@@ -55,6 +57,7 @@ func Load() (*Config, error) {
 		},
 		Log: LogConfig{
 			Level: strings.ToLower(getString("LOG_LEVEL", "info")),
+			File:  getString("LOG_FILE", "logs/oyasumi.log"),
 		},
 		Database: DatabaseConfig{
 			Host:     getString("DB_HOST", ""),
