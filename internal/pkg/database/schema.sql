@@ -1,11 +1,15 @@
--- PostgreSQL 首次初始化时自动执行（仅在数据卷为空时运行）
+-- 幂等表结构初始化脚本：通过 go:embed 打包进应用二进制，每次启动时在事务内执行。
+-- 新增表/索引/注释请追加到本文件，并保持可重复执行（IF NOT EXISTS / WHERE NOT EXISTS）。
+
 CREATE TABLE IF NOT EXISTS app_test (
     id         BIGSERIAL PRIMARY KEY,
     note       TEXT        NOT NULL DEFAULT 'ok',
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
-INSERT INTO app_test (note) VALUES ('initialized by docker-entrypoint');
+INSERT INTO app_test (note)
+SELECT 'initialized on startup'
+WHERE NOT EXISTS (SELECT 1 FROM app_test);
 
 CREATE TABLE IF NOT EXISTS request_stat (
     id         BIGSERIAL PRIMARY KEY,

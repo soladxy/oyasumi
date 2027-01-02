@@ -1,6 +1,10 @@
 package bootstrap
 
 import (
+	"context"
+	"fmt"
+	"time"
+
 	"github.com/gofiber/fiber/v3/middleware/requestid"
 	"github.com/soladxy/oyasumi/internal/config"
 	"github.com/soladxy/oyasumi/internal/controller"
@@ -16,6 +20,11 @@ func Build(cfg *config.Config) (*App, error) {
 	db, err := database.NewPostgres(cfg.Database)
 	if err != nil {
 		return nil, err
+	}
+	schemaCtx, cancelSchema := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancelSchema()
+	if err := database.Migrate(schemaCtx, db); err != nil {
+		return nil, fmt.Errorf("初始化数据库表结构失败: %w", err)
 	}
 	q := repository.NewQuery(db)
 

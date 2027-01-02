@@ -1,7 +1,9 @@
 package main
 
 import (
+	"context"
 	"log"
+	"time"
 
 	"github.com/soladxy/oyasumi/internal/config"
 	"github.com/soladxy/oyasumi/internal/pkg/database"
@@ -19,6 +21,11 @@ func main() {
 	}
 	db, err := database.NewPostgres(cfg.Database)
 	if err != nil {
+		log.Fatal(err)
+	}
+	schemaCtx, cancelSchema := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancelSchema()
+	if err := database.Migrate(schemaCtx, db); err != nil {
 		log.Fatal(err)
 	}
 

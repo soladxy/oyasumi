@@ -12,10 +12,10 @@
 - 容器：`make up` / `make down`；app 暴露 18848，容器内 `HTTP_ADDR=:18848`。
 
 ## 启动与配置
-- `bootstrap.Build` 启动时连接并 ping PostgreSQL，不可达直接退出。`DB_HOST`、`DB_USER`、`DB_NAME`、`MCP_TOKEN` 必填，配置校验在 `internal/config/config.go`。
+- `bootstrap.Build` 启动时连接并 ping PostgreSQL（不可达直接退出），随后在事务内执行 `database.Migrate` 初始化表结构；失败直接退出。`DB_HOST`、`DB_USER`、`DB_NAME`、`MCP_TOKEN` 必填，配置校验在 `internal/config/config.go`。
 - `.env` 由 `godotenv.Load()` 加载，不覆盖已存在的进程环境变量；Makefile 靠这一点覆盖 `DB_HOST`。环境变量与默认值通过 `github.com/BoRuDar/configuration/v5` 的 `env`/`default` struct tag 注入（`FromEnvAndDefault[Config]()`），`Load` 后再做去空格、小写化和 `validate`。
 - `docker-compose.yml` 的 app 服务通过 `env_file: .env` 注入应用配置（`.env` 同时被 compose 用于端口/postgres 的 `${VAR:-default}` 插值）；仓库提供 `.env.example` 模板，`.env` 不入库。
-- `deploy/postgres/init.sql` 只在数据卷为空时执行；改 SQL 需重建数据卷（`docker compose down -v`）或手动执行。应用不做自动建表/迁移（无 `AutoMigrate`），表结构以 `init.sql` 为准。
+- 建表/索引 SQL 统一维护在 `internal/pkg/database/schema.sql`，通过 `go:embed` 打包进二进制，应用启动时自动执行（`make gen` 前也会执行），不使用 GORM `AutoMigrate`、不依赖 `docker-entrypoint-initdb.d` 或额外迁移容器；新增/修改 SQL 必须追加为幂等语句（如 `CREATE TABLE IF NOT EXISTS`、`CREATE INDEX IF NOT EXISTS`、`INSERT ... WHERE NOT EXISTS`），以兼容已有数据卷重复部署。
 - 高德 Key 写在 `internal/pkg/httpclient/client.go` 的 `amapKey` 常量中，不走环境变量/配置。
 
 ## 架构与约定
@@ -44,7 +44,7 @@
 ## 请求统计（stats）
 - 中间件 `middleware.RequestRecorder` 在 `bootstrap.Build` 通过 `App.Use` 挂载，位于 `requestid` 之后、访问日志之前；请求处理结束后在 defer 中启动 goroutine 异步调用 `service.RequestLogService.Record`，不阻塞响应；使用 `context.WithoutCancel` 加 2 秒超时，写入失败只记录 error 日志，进程异常退出时尚未完成的写入可能丢失。
 - 记录的 `path` 优先取匹配路由模板 `c.Endpoint().Path`（如 `/api/amap-tile/:style/:z/:x/:y`），避免路径参数产生大量不同统计项，且不包含 query 参数；未匹配到路由（404/405）时回退到 `c.Path()`。`ip` 使用 `c.IP()`（结合 `server.New` 的代理头配置解析真实客户端 IP）。
-- 数据表 `request_stat` 及索引/注释由 `deploy/postgres/init.sql` 维护，应用启动不做 `AutoMigrate`。按 `(stat_date, path, ip)` 唯一，`stat_date` 为 `VARCHAR(8)`，格式 `YYYYMMDD`；记录时 PostgreSQL `ON CONFLICT DO UPDATE` 累加 `requests` 并刷新 `updated_at`，`created_at`/`updated_at` 由 GORM 自动维护，不使用数据库触发器。
+- 数据表 `request_stat` 及索引/注释定义在 `internal/pkg/database/schema.sql`，由应用启动时执行内嵌 SQL 自动补齐，不做 `AutoMigrate`。按 `(stat_date, path, ip)` 唯一，`stat_date` 为 `VARCHAR(8)`，格式 `YYYYMMDD`；记录时 PostgreSQL `ON CONFLICT DO UPDATE` 累加 `requests` 并刷新 `updated_at`，`created_at`/`updated_at` 由 GORM 自动维护，不使用数据库触发器。
 - `StatsController` 的 HTTP 路由当前在 `Register` 中注释关闭（后续放开时需同时考虑鉴权/访问控制），通过 MCP tools `stats_urls` / `stats_visitors` 暴露查询；`start`/`end` 格式为 `YYYYMMDD`，空表示不限，会校验日期合法且 `start <= end`；`limit` 默认 50、最大 500，`stats_visitors` 支持 `path` 过滤。
 - 日期格式统一使用 `internal/pkg/date` 的 `Layout = "20060102"`；`request_stat` 的 GORM 模型/查询由 `make gen` 生成，不要手改。
 
