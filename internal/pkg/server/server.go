@@ -16,6 +16,12 @@ func New() *fiber.App {
 		AppName:             "oyasumi",
 		PassLocalsToContext: true,
 		ErrorHandler:        errorHandler(),
+		// 通过反向代理访问时，按 X-Forwarded-For 解析真实客户端 IP。
+		// 信任本机及 Docker 等内网网段的代理，并从右往左跳过这些代理 IP。
+		ProxyHeader:        fiber.HeaderXForwardedFor,
+		TrustProxy:         true,
+		TrustProxyConfig:   fiber.TrustProxyConfig{Private: true, Loopback: true},
+		EnableIPValidation: true,
 	})
 
 	app.Use(requestid.New())

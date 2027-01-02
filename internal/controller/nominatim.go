@@ -14,8 +14,7 @@ import (
 )
 
 const (
-	nominatimCacheHeader = "Cache-Control"
-	nominatimCacheValue  = "public, max-age=300"
+	nominatimCacheValue = "public, max-age=300"
 )
 
 type NominatimController struct {
@@ -44,7 +43,7 @@ func nominatimJSON(status int, v any) (*web.RawResponse, error) {
 	if err != nil {
 		return nil, err
 	}
-	resp.Headers = map[string]string{nominatimCacheHeader: nominatimCacheValue}
+	resp.Headers = map[string]string{fiber.HeaderCacheControl: nominatimCacheValue}
 	return resp, nil
 }
 
@@ -55,7 +54,7 @@ func (h *NominatimController) Status(_ context.Context, req *NominatimStatusRequ
 	return &web.RawResponse{
 		Status:      http.StatusOK,
 		ContentType: fiber.MIMETextPlainCharsetUTF8,
-		Headers:     map[string]string{nominatimCacheHeader: nominatimCacheValue},
+		Headers:     map[string]string{fiber.HeaderCacheControl: nominatimCacheValue},
 		Body:        []byte("OK"),
 	}, nil
 }
