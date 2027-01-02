@@ -12,9 +12,9 @@ const TableNameAppTest = "app_test"
 
 // AppTest mapped from table <app_test>
 type AppTest struct {
-	ID        int64     `gorm:"column:id;primaryKey;autoIncrement:true" json:"id"`
-	Note      string    `gorm:"column:note;not null;default:ok" json:"note"`
-	CreatedAt time.Time `gorm:"column:created_at;not null;default:now()" json:"created_at"`
+	ID        int64     `gorm:"column:id;type:bigint;primaryKey;autoIncrement:true" json:"id"`
+	Note      string    `gorm:"column:note;type:text;not null;default:ok" json:"note"`
+	CreatedAt time.Time `gorm:"column:created_at;type:timestamp with time zone;not null;default:now()" json:"created_at"`
 }
 
 // TableName AppTest's table name

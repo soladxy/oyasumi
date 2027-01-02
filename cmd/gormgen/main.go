@@ -22,10 +22,13 @@ func main() {
 		log.Fatal(err)
 	}
 
-	g := gen.NewGenerator(gen.Config{
-		OutPath:      "./internal/repository/query",
-		ModelPkgPath: "./internal/repository/model",
-	})
+	genCfg := gen.Config{
+		OutPath:           "./internal/repository/query",
+		ModelPkgPath:      "./internal/repository/model",
+		FieldWithIndexTag: true,
+		FieldWithTypeTag:  true,
+	}
+	g := gen.NewGenerator(genCfg)
 	g.UseDB(db)
 
 	// 生成数据库中所有表；也可指定表：g.ApplyBasic(g.GenerateModel("app_test"))

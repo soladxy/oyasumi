@@ -17,15 +17,17 @@ import (
 
 func Use(db *gorm.DB, opts ...gen.DOOption) *Query {
 	return &Query{
-		db:      db,
-		AppTest: newAppTest(db, opts...),
+		db:          db,
+		AppTest:     newAppTest(db, opts...),
+		RequestStat: newRequestStat(db, opts...),
 	}
 }
 
 type Query struct {
 	db *gorm.DB
 
-	AppTest appTest
+	AppTest     appTest
+	RequestStat requestStat
 }
 
 func (q *Query) Available() bool { return q.db != nil }
@@ -34,8 +36,9 @@ func (q *Query) UnderlyingDB() *gorm.DB { return q.db }
 
 func (q *Query) clone(db *gorm.DB) *Query {
 	return &Query{
-		db:      db,
-		AppTest: q.AppTest.clone(db),
+		db:          db,
+		AppTest:     q.AppTest.clone(db),
+		RequestStat: q.RequestStat.clone(db),
 	}
 }
 
@@ -49,18 +52,21 @@ func (q *Query) WriteDB() *Query {
 
 func (q *Query) ReplaceDB(db *gorm.DB) *Query {
 	return &Query{
-		db:      db,
-		AppTest: q.AppTest.replaceDB(db),
+		db:          db,
+		AppTest:     q.AppTest.replaceDB(db),
+		RequestStat: q.RequestStat.replaceDB(db),
 	}
 }
 
 type queryCtx struct {
-	AppTest *appTestDo
+	AppTest     *appTestDo
+	RequestStat *requestStatDo
 }
 
 func (q *Query) WithContext(ctx context.Context) *queryCtx {
 	return &queryCtx{
-		AppTest: q.AppTest.WithContext(ctx),
+		AppTest:     q.AppTest.WithContext(ctx),
+		RequestStat: q.RequestStat.WithContext(ctx),
 	}
 }
 

@@ -199,6 +199,98 @@ func TestDailyTools(t *testing.T) {
 	}
 }
 
+type fakeRequestLogService struct {
+	urlStats     []service.URLStat
+	visitorStats []service.VisitorStat
+}
+
+func (f *fakeRequestLogService) Record(context.Context, service.RequestLogInput) error {
+	return nil
+}
+
+func (f *fakeRequestLogService) URLStats(context.Context, service.RequestLogQuery) ([]service.URLStat, error) {
+	return f.urlStats, nil
+}
+
+func (f *fakeRequestLogService) VisitorStats(context.Context, service.VisitorLogQuery) ([]service.VisitorStat, error) {
+	return f.visitorStats, nil
+}
+
+func TestStatsTools(t *testing.T) {
+	statsCtrl := controller.NewStatsController(&fakeRequestLogService{
+		urlStats: []service.URLStat{{Path: "/api/ping", Requests: 3, UniqueIPs: 2}},
+		visitorStats: []service.VisitorStat{{
+			IP:       "1.2.3.4",
+			Requests: 5,
+			LastSeen: time.Date(2027, 1, 2, 10, 30, 0, 0, time.Local),
+		}},
+	})
+	mux := http.NewServeMux()
+	mux.Handle("/mcp", mcpserver.NewHandler(statsCtrl.RegisterMCP))
+	ts := httptest.NewServer(mux)
+	defer ts.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	client := mcp.NewClient(&mcp.Implementation{Name: "test-client", Version: "1.0.0"}, nil)
+	session, err := client.Connect(ctx, &mcp.StreamableClientTransport{
+		Endpoint:             ts.URL + "/mcp",
+		DisableStandaloneSSE: true,
+	}, nil)
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	defer session.Close()
+
+	list, err := session.ListTools(ctx, nil)
+	if err != nil {
+		t.Fatalf("list tools: %v", err)
+	}
+	names := map[string]bool{}
+	for _, tool := range list.Tools {
+		names[tool.Name] = true
+	}
+	if len(list.Tools) != 2 || !names["stats_urls"] || !names["stats_visitors"] {
+		t.Fatalf("unexpected tools: %+v", list.Tools)
+	}
+
+	urlsRes, err := session.CallTool(ctx, &mcp.CallToolParams{
+		Name:      "stats_urls",
+		Arguments: map[string]any{"start": "20270101", "end": "20270102", "limit": "10"},
+	})
+	if err != nil {
+		t.Fatalf("call stats_urls: %v", err)
+	}
+	if urlsRes.IsError {
+		t.Fatalf("stats_urls tool error: %v", urlsRes.Content)
+	}
+	var urls []map[string]any
+	if err := json.Unmarshal([]byte(urlsRes.Content[0].(*mcp.TextContent).Text), &urls); err != nil {
+		t.Fatalf("decode stats_urls: %v", err)
+	}
+	if len(urls) != 1 || urls[0]["path"] != "/api/ping" || urls[0]["requests"] != float64(3) || urls[0]["unique_ips"] != float64(2) {
+		t.Fatalf("unexpected stats_urls payload: %v", urls)
+	}
+
+	visitorsRes, err := session.CallTool(ctx, &mcp.CallToolParams{
+		Name:      "stats_visitors",
+		Arguments: map[string]any{"path": "/api/ping"},
+	})
+	if err != nil {
+		t.Fatalf("call stats_visitors: %v", err)
+	}
+	if visitorsRes.IsError {
+		t.Fatalf("stats_visitors tool error: %v", visitorsRes.Content)
+	}
+	var visitors []map[string]any
+	if err := json.Unmarshal([]byte(visitorsRes.Content[0].(*mcp.TextContent).Text), &visitors); err != nil {
+		t.Fatalf("decode stats_visitors: %v", err)
+	}
+	if len(visitors) != 1 || visitors[0]["ip"] != "1.2.3.4" || visitors[0]["last_seen"] != "2027-01-02 10:30:00" {
+		t.Fatalf("unexpected stats_visitors payload: %v", visitors)
+	}
+}
+
 func postJSON(t *testing.T, url, body string) map[string]any {
 	t.Helper()
 	req, err := http.NewRequest(http.MethodPost, url, bytes.NewBufferString(body))

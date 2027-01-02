@@ -4,15 +4,13 @@ import (
 	"errors"
 
 	"github.com/gofiber/fiber/v3"
-	"github.com/gofiber/fiber/v3/middleware/requestid"
 	"github.com/soladxy/oyasumi/internal/pkg/errs"
 	"github.com/soladxy/oyasumi/internal/pkg/logger"
-	"github.com/soladxy/oyasumi/internal/pkg/middleware"
 	"github.com/soladxy/oyasumi/internal/pkg/web"
 )
 
 func New() *fiber.App {
-	app := fiber.New(fiber.Config{
+	return fiber.New(fiber.Config{
 		AppName:             "oyasumi",
 		PassLocalsToContext: true,
 		ErrorHandler:        errorHandler(),
@@ -23,11 +21,6 @@ func New() *fiber.App {
 		TrustProxyConfig:   fiber.TrustProxyConfig{Private: true, Loopback: true},
 		EnableIPValidation: true,
 	})
-
-	app.Use(requestid.New())
-	app.Use(middleware.Logger())
-	app.Use(middleware.Recover())
-	return app
 }
 
 func errorHandler() fiber.ErrorHandler {

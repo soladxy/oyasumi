@@ -1,6 +1,7 @@
 package bootstrap
 
 import (
+	"github.com/gofiber/fiber/v3/middleware/requestid"
 	"github.com/soladxy/oyasumi/internal/config"
 	"github.com/soladxy/oyasumi/internal/controller"
 	"github.com/soladxy/oyasumi/internal/pkg/database"
@@ -21,6 +22,9 @@ func Build(cfg *config.Config) (*App, error) {
 	appTestRepo := repository.NewAppTestRepository(q)
 	healthSvc := service.NewHealthService(appTestRepo)
 
+	requestLogRepo := repository.NewRequestLogRepository(q)
+	requestLogSvc := service.NewRequestLogService(requestLogRepo)
+
 	amapClient := httpclient.NewAMap()
 	nominatimSvc := service.NewNominatimService(amapClient)
 	nominatimRateLimit := middleware.RateLimit(middleware.RateLimitConfig{
@@ -35,11 +39,19 @@ func Build(cfg *config.Config) (*App, error) {
 	toolsSvc := service.NewToolsService(toolsClient)
 
 	app := New(cfg)
+	app.Use(
+		requestid.New(),
+		middleware.RequestRecorder(requestLogSvc),
+		middleware.Logger(),
+		middleware.Recover(),
+	)
+
 	app.Register(
 		controller.NewHealthController(healthSvc),
 		controller.NewNominatimController(nominatimSvc, nominatimRateLimit),
 		controller.NewAMapTileController(tileSvc),
 		controller.NewDailyController(toolsSvc),
+		controller.NewStatsController(requestLogSvc),
 	)
 	return app, nil
 }

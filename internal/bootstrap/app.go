@@ -31,6 +31,13 @@ func New(cfg *config.Config) *App {
 	}
 }
 
+// Use 在注册路由前挂载全局中间件。
+func (a *App) Use(middlewares ...fiber.Handler) {
+	for _, h := range middlewares {
+		a.http.Use(h)
+	}
+}
+
 // Register 根据 controller 实现的接口自动注册：HTTPController 挂到 /api，MCPController 挂到 /mcp。
 func (a *App) Register(controllers ...any) {
 	for _, c := range controllers {
