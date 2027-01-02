@@ -7,6 +7,8 @@ services:
       - "${HTTP_PORT:-18848}:18848"
     env_file:
       - .env
+    environment:
+      TZ: "${TZ:-Asia/Shanghai}"
     volumes:
       - ./logs:/app/logs
     depends_on:
@@ -25,6 +27,8 @@ services:
       POSTGRES_USER: "${DB_USER:-oyasumi}"
       POSTGRES_PASSWORD: "${DB_PASSWORD:-oyasumi}"
       POSTGRES_DB: "${DB_NAME:-oyasumi}"
+      TZ: "${TZ:-Asia/Shanghai}"
+    command: ["postgres", "-c", "timezone=${TZ:-Asia/Shanghai}"]
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:

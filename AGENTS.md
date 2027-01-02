@@ -15,6 +15,7 @@
 - `bootstrap.Build` 启动时连接并 ping PostgreSQL（不可达直接退出），随后在事务内执行 `database.Migrate` 初始化表结构；失败直接退出。`DB_HOST`、`DB_USER`、`DB_NAME`、`MCP_TOKEN` 必填，配置校验在 `internal/config/config.go`。
 - `.env` 由 `godotenv.Load()` 加载，不覆盖已存在的进程环境变量；Makefile 靠这一点覆盖 `DB_HOST`。环境变量与默认值通过 `github.com/BoRuDar/configuration/v5` 的 `env`/`default` struct tag 注入（`FromEnvAndDefault[Config]()`），`Load` 后再做去空格、小写化和 `validate`。
 - `docker-compose.yml` 的 app 服务通过 `env_file: .env` 注入应用配置（`.env` 同时被 compose 用于端口/postgres 的 `${VAR:-default}` 插值）；仓库提供 `.env.example` 模板，`.env` 不入库。
+- compose 中 app 和 postgres 均配置 `TZ`（默认 `Asia/Shanghai`），postgres 还通过 `command` 传 `-c timezone=${TZ:-Asia/Shanghai}`，使已有数据卷的数据库会话时区也为东八区；`TIMESTAMPTZ` 底层仍按 UTC 存储时间点，仅显示/会话时区变化。
 - 建表/索引 SQL 统一维护在 `internal/pkg/database/schema.sql`，通过 `go:embed` 打包进二进制，应用启动时自动执行（`make gen` 前也会执行），不使用 GORM `AutoMigrate`、不依赖 `docker-entrypoint-initdb.d` 或额外迁移容器；新增/修改 SQL 必须追加为幂等语句（如 `CREATE TABLE IF NOT EXISTS`、`CREATE INDEX IF NOT EXISTS`、`INSERT ... WHERE NOT EXISTS`），以兼容已有数据卷重复部署。
 - 高德 Key 写在 `internal/pkg/httpclient/client.go` 的 `amapKey` 常量中，不走环境变量/配置。
 
